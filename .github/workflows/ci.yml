@@ -6,6 +6,10 @@ on:
     tags: ["v*"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   core-and-webos:
@@ -36,6 +40,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npm run test:windows
+      - name: Ensure placeholder libmpv-2.dll for Tauri build context
+        shell: pwsh
+        run: if (-not (Test-Path apps/windows/libmpv-2.dll)) { New-Item -ItemType File -Path apps/windows/libmpv-2.dll | Out-Null }
       - run: cargo test --manifest-path apps/windows/src-tauri/Cargo.toml
 
   android:
