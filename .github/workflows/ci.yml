@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  core-and-webos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:core
+      - run: npm run test:webos
+      - run: npm run build:webos:all
+      - run: node scripts/run-ipk-virtual.mjs --check-only
+        working-directory: apps/webos
+      - run: node scripts/run-ipk-virtual.mjs --no-p2p --check-only
+        working-directory: apps/webos
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run test:windows
+      - run: cargo test --manifest-path apps/windows/src-tauri/Cargo.toml
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+      - run: chmod +x android/gradlew
+      - run: ./gradlew :core:testDebugUnitTest :tv:testDebugUnitTest :mobile:testDebugUnitTest :tv:lintDebug :mobile:lintDebug :tv:assembleRelease :mobile:assembleRelease --no-daemon
+        working-directory: android

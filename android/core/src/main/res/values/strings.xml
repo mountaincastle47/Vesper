@@ -1,0 +1,34 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="failure_refused">key or sign-in refused</string>
+    <string name="failure_too_many">too many requests</string>
+    <string name="failure_server">having problems</string>
+    <string name="failure_timeout">timed out</string>
+    <string name="failure_no_address">address not found</string>
+    <string name="failure_connection">connection refused</string>
+    <string name="failure_secure">secure connection failed</string>
+    <string name="failure_error">error</string>
+    <string name="failure_preferred_audio">no supported track in your preferred audio language</string>
+    <string name="failure_advice_preferred_audio">Choose a source with your audio language.</string>
+    <string name="error_sign_in">sign in to Stremio again</string>
+    <string name="error_response">invalid response</string>
+    <string name="error_missing">no longer available</string>
+    <string name="error_format">unsupported or unreadable format</string>
+    <string name="error_network">network error</string>
+    <string name="failure_web_page">it sends a web page, not titles</string>
+    <string name="failure_advice_sign_in">Sign in to Stremio again.</string>
+    <string name="failure_advice_access">Check the key or account in this add-on\&apos;s settings in Stremio.</string>
+    <string name="failure_advice_timeout">Check your internet connection, then try again.</string>
+    <string name="failure_advice_address">Check your internet connection. If it works, the add-on may have moved: update it in Stremio.</string>
+    <string name="failure_advice_connection">The service may be down. Try again later.</string>
+    <string name="failure_advice_secure">Check the date and time on your TV, then try again.</string>
+    <string name="failure_advice_busy">Wait a minute, then try again.</string>
+    <string name="failure_advice_server">The service has a problem. Try again later.</string>
+    <string name="failure_advice_response">If this goes on, update or remove the add-on in Stremio.</string>
+    <string name="failure_advice_missing">Try another add-on or source.</string>
+    <string name="failure_advice_format">Try another source.</string>
+    <string name="failure_advice_network">Check your internet connection, then try again.</string>
+    <string name="failure_advice_web_page">The add-on may have moved or closed: update or remove it in Stremio.</string>
+    <string name="failure_advice_other">Try again. If this goes on, send a report from Settings â€º About.</string>
+</resources>
+

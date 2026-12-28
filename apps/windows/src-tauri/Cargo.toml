@@ -1,0 +1,51 @@
+[package]
+name = "vesper"
+version = "1.0.0"
+description = "Vesper for Windows - Stremio cinema client with RTX VSR, Anime4K, and smart subtitle sync"
+authors = ["mountaincastle47"]
+edition = "2021"
+
+[lib]
+name = "vesper_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.0.5", features = [] }
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[dependencies]
+tauri = { version = "2.2.5", features = ["tray-icon"] }
+tauri-plugin-shell = "2.2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.43", features = ["full"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+libloading = "0.8"
+discord-rich-presence = "0.2"
+dirs = "5.0"
+rfd = "0.15"
+encoding_rs = "0.8"
+chardetng = "0.1"
+flate2 = "1"
+
+[dependencies.windows]
+version = "0.58"
+features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_System_LibraryLoader",
+  "Win32_UI_WindowsAndMessaging",
+]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
+

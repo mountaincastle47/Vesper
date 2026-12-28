@@ -1,0 +1,59 @@
+{
+  "description": "Cross-platform subtitle ranking and target-script validation parity fixtures.",
+  "scriptCases": [
+    {
+      "name": "korean_hangul_passes",
+      "lang": "ko",
+      "sample": "1\n00:00:01,000 --> 00:00:03,000\n안녕하세요, 반갑습니다.\n\n2\n00:00:04,000 --> 00:00:06,000\n이 자막은 한국어 자막입니다.\n",
+      "expectedValid": true
+    },
+    {
+      "name": "english_text_fails_korean_validation",
+      "lang": "ko",
+      "sample": "1\n00:00:01,000 --> 00:00:03,000\nHello, nice to meet you.\n\n2\n00:00:04,000 --> 00:00:06,000\nThis subtitle is completely English.\n",
+      "expectedValid": false
+    },
+    {
+      "name": "japanese_script_passes",
+      "lang": "ja",
+      "sample": "1\n00:00:01,000 --> 00:00:03,000\nこんにちは、はじめまして。\n\n2\n00:00:04,000 --> 00:00:06,000\nこれは日本語の字幕です。\n",
+      "expectedValid": true
+    },
+    {
+      "name": "cyrillic_russian_passes",
+      "lang": "ru",
+      "sample": "1\n00:00:01,000 --> 00:00:03,000\nПривет, добро пожаловать.\n\n2\n00:00:04,000 --> 00:00:06,000\nЭто русские субтитры.\n",
+      "expectedValid": true
+    }
+  ],
+  "rankingCases": [
+    {
+      "name": "episode_mismatch_ranks_below_matching_episode",
+      "videoId": "tt5875444:1:1",
+      "titleName": "Slow Horses",
+      "releaseText": "Slow.Horses.S01E01.1080p.WEB-DL.DDP5.1.H264",
+      "candidates": [
+        {
+          "id": "wrong-ep-sub",
+          "url": "https://example.com/Slow.Horses.S02E03.ko.srt",
+          "lang": "ko",
+          "releaseName": "Slow.Horses.S02E03.1080p.WEB-DL"
+        },
+        {
+          "id": "wrong-show-sub",
+          "url": "https://example.com/Banshee.S01E01.ko.srt",
+          "lang": "ko",
+          "releaseName": "Banshee.S01E01.1080p.WEB-DL"
+        },
+        {
+          "id": "right-sub",
+          "url": "https://example.com/Slow.Horses.S01E01.ko.srt",
+          "lang": "ko",
+          "releaseName": "Slow.Horses.S01E01.1080p.WEB-DL"
+        }
+      ],
+      "expectedTopId": "right-sub",
+      "expectedBottomId": "wrong-ep-sub"
+    }
+  ]
+}

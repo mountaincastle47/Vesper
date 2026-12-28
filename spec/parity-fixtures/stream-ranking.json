@@ -1,0 +1,72 @@
+{
+  "description": "Cross-platform stream ranking parity fixtures verified by both @vesper/core (Vitest) and android/core (JUnit).",
+  "cases": [
+    {
+      "name": "slow_horses_s01e01_prefers_exact_episode_over_wrong_episode_and_season_pack",
+      "videoId": "tt5875444:1:1",
+      "titleName": "Slow Horses",
+      "streams": [
+        {
+          "id": "wrong-season-pack",
+          "filename": "Slow.Horses.Season.2.1080p.WEB-DL.mkv",
+          "title": "Slow Horses Season 2 Complete",
+          "expectedEpisodeAccuracy": 0,
+          "expectedTitleAccuracy": 2
+        },
+        {
+          "id": "wrong-ep",
+          "filename": "Slow.Horses.S02E01.1080p.WEB-DL.DDP5.1.H264.mkv",
+          "title": "Slow Horses S02E01",
+          "expectedEpisodeAccuracy": 0,
+          "expectedTitleAccuracy": 2
+        },
+        {
+          "id": "wrong-show",
+          "filename": "Severance.S01E01.1080p.WEB-DL.DDP5.1.H264.mkv",
+          "title": "Severance S01E01",
+          "expectedEpisodeAccuracy": 2,
+          "expectedTitleAccuracy": 0
+        },
+        {
+          "id": "exact-match",
+          "filename": "Slow.Horses.S01E01.1080p.WEB-DL.DDP5.1.H264.mkv",
+          "title": "Slow Horses S01E01",
+          "expectedEpisodeAccuracy": 2,
+          "expectedTitleAccuracy": 2
+        }
+      ],
+      "expectedTopId": "exact-match",
+      "expectedBottomId": "wrong-ep"
+    },
+    {
+      "name": "korean_localized_title_does_not_penalize_english_release",
+      "videoId": "tt5875444:1:2",
+      "titleName": "슬로우 호시스",
+      "streams": [
+        {
+          "id": "english-release",
+          "filename": "Slow.Horses.S01E02.1080p.ATVP.WEB-DL.mkv",
+          "title": "Slow Horses S01E02",
+          "expectedEpisodeAccuracy": 2,
+          "expectedTitleAccuracy": 1
+        }
+      ],
+      "expectedTopId": "english-release"
+    },
+    {
+      "name": "word_boundary_prevents_partial_token_false_match",
+      "videoId": "tt1234567:1:1",
+      "titleName": "Up",
+      "streams": [
+        {
+          "id": "false-substring",
+          "filename": "Supergirl.S01E01.1080p.WEB-DL.mkv",
+          "title": "Supergirl S01E01",
+          "expectedEpisodeAccuracy": 2,
+          "expectedTitleAccuracy": 0
+        }
+      ],
+      "expectedTopId": "false-substring"
+    }
+  ]
+}

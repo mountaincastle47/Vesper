@@ -1,0 +1,9 @@
+{
+  "id": "com.mountaincastle47.vesper.service",
+  "description": "Vesper CORS-free HTTP proxy service for Stremio addons and subtitles",
+  "services": [
+    {
+      "name": "com.mountaincastle47.vesper.service"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "vesper",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test:core": "vitest run packages/core-ts/src",
+    "test:windows": "npm --workspace vesper-windows run test && npm --workspace vesper-windows run build",
+    "test:webos": "npm --workspace vesper-webos run test",
+    "test:ts": "npm run test:core && npm run test:windows && npm run test:webos",
+    "build:webos": "npm --workspace vesper-webos run package:ipk",
+    "build:webos:nop2p": "npm --workspace vesper-webos run package:ipk:nop2p",
+    "build:webos:all": "npm --workspace vesper-webos run package:ipk:all",
+    "build:windows": "npm --workspace vesper-windows run tauri build -- --bundles nsis",
+    "test:android": "node -e \"console.log('Run: cd android && ./gradlew :core:testDebugUnitTest :tv:testDebugUnitTest :mobile:testDebugUnitTest')\"",
+    "build:android": "node -e \"console.log('Run: cd android && ./gradlew :tv:assembleRelease :mobile:assembleRelease')\""
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.4"
+  }
+}
