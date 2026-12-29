@@ -1,6 +1,6 @@
 package dev.vesper
 
-import dev.vesper.mobile.R
+import dev.vesper.core.R
 
 import android.app.Activity
 import android.content.Context
@@ -64,7 +64,7 @@ class FadedArt(context: Context, private val bottomFrom: Float = 0.45f, private 
 /** Keeps text readable straight on art: a soft dark shadow instead of a panel over the picture. */
 fun TextView.onArt() = apply { setShadowLayer(resources.displayMetrics.density * 8, 0f, resources.displayMetrics.density, 0xCC000000.toInt()) }
 
-internal fun filmGlow(pixels: IntArray): Int {
+fun filmGlow(pixels: IntArray): Int {
     require(pixels.isNotEmpty())
     val red = pixels.sumOf { it ushr 16 and 255 } / pixels.size
     val green = pixels.sumOf { it ushr 8 and 255 } / pixels.size
@@ -76,24 +76,22 @@ internal fun filmGlow(pixels: IntArray): Int {
 
 // Hardware (GPU) bitmaps came in Android 8. Before it Bitmap.Config.HARDWARE does not exist, and touching it crashed
 // Vesper on Android 6 and 7, so older TVs keep pictures in ordinary memory.
-internal val GPU_BITMAP: Bitmap.Config = if (android.os.Build.VERSION.SDK_INT >= 26) Bitmap.Config.HARDWARE else Bitmap.Config.ARGB_8888
-internal fun Bitmap.onGpu() = android.os.Build.VERSION.SDK_INT >= 26 && config == Bitmap.Config.HARDWARE
-/** This picture moved to GPU memory (Android 8+), the original recycled; older Android keeps it as it is. */
-internal fun Bitmap.toGpu(): Bitmap =
-    if (android.os.Build.VERSION.SDK_INT >= 26) copy(Bitmap.Config.HARDWARE, false)?.also { recycle() } ?: this else this
+/**
+ * Picture decode helper: GPU_BITMAP / onGpu() / toGpu() live in CorePool.kt.
+ */
 
 /**
  * A [w] x [h] copy of [src]'s pixels, or null. Decoded art is often a hardware bitmap, which can't be read: scaling
  * keeps it hardware, so the small copy is moved to software before reading. Every pixel sample goes through here.
  */
-internal fun samplePixels(src: Bitmap, w: Int, h: Int): IntArray? = runCatching {
+fun samplePixels(src: Bitmap, w: Int, h: Int): IntArray? = runCatching {
     val small = Bitmap.createScaledBitmap(src, w, h, true)
     val soft = if (small.onGpu()) small.copy(Bitmap.Config.ARGB_8888, false) else small
     IntArray(w * h).also { soft.getPixels(it, 0, w, 0, 0, w, h) }
         .also { if (small !== src) small.recycle(); if (soft !== small) soft.recycle() }
 }.getOrNull()
 
-internal fun brightLeft(pixels: IntArray, width: Int): Boolean {
+fun brightLeft(pixels: IntArray, width: Int): Boolean {
     require(width > 0 && pixels.isNotEmpty() && pixels.size % width == 0)
     val left = maxOf(1, width / 2)
     val luminance = pixels.indices.filter { it % width < left }.sumOf {
@@ -127,7 +125,7 @@ abstract class Screen : Activity() {
             if (lang.isNotEmpty()) { config.setLocale(locale); changed = true }
         }
         builtScale = Settings.uiScale(newBase)
-        if (builtScale != 1f) { config.densityDpi = (config.densityDpi * builtScale).toInt(); changed = true }
+        if (builtScale != 1f) { config.densityDpi = (config.densityDpi * builtScale).toInt().coerceAtLeast(120); changed = true }
         super.attachBaseContext(if (changed) newBase.createConfigurationContext(config) else newBase)
     }
 
@@ -139,7 +137,7 @@ abstract class Screen : Activity() {
         // Disk cache for pictures (and anything else whose server allows caching), and last time's answers.
         android.net.http.HttpResponseCache.install(java.io.File(cacheDir, "http"), 250L * 1024 * 1024)
         Http.saved = java.io.File(cacheDir, "answers")
-        Http.userAgent = "Alder/${Updates.mine(this)} (Android ${android.os.Build.VERSION.RELEASE}; ${android.os.Build.MODEL})"
+        Http.userAgent = "Vesper/${Updates.mine(this)} (Android ${android.os.Build.VERSION.RELEASE}; ${android.os.Build.MODEL})"
     }
 
     override fun onDestroy() {
@@ -196,7 +194,7 @@ abstract class Screen : Activity() {
     private val fonts get() = loadedFonts ?: Fonts(applicationContext.assets).also { loadedFonts = it }
 
     /** Shared House Lights typography. */
-    internal fun text(value: String, sp: Float, bold: Boolean = false, color: Int = TEXT, serif: Boolean = false) =
+    fun text(value: String, sp: Float, bold: Boolean = false, color: Int = TEXT, serif: Boolean = false) =
         TextView(this).apply {
             text = value
             textSize = sp
@@ -208,7 +206,7 @@ abstract class Screen : Activity() {
             }
         }
 
-    internal fun text(words: Int, sp: Float, bold: Boolean = false, color: Int = TEXT, serif: Boolean = false) =
+    fun text(words: Int, sp: Float, bold: Boolean = false, color: Int = TEXT, serif: Boolean = false) =
         text(getString(words), sp, bold, color, serif)
 
     protected fun caps(value: String, color: Int = TEXT_2) = text(value.uppercase(), CAPS, bold = true, color = color).apply {
@@ -233,7 +231,7 @@ abstract class Screen : Activity() {
 
     protected fun wrap() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
 
-    internal fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     private var windowShade: View? = null
     private var windowArt: ImageView? = null
@@ -265,6 +263,7 @@ abstract class Screen : Activity() {
         shadeSource = null
         window.setBackgroundDrawable(null) // the scene paints the whole screen
         setContentView(FrameLayout(this).apply {
+            if (Settings.oledMode(this@Screen)) setBackgroundColor(Color.BLACK)
             addView(backdrop, FrameLayout.LayoutParams(-1, -1))
             windowShade = View(context).apply {
                 background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xEB0E0C0A.toInt(), 0x000E0C0A, 0x000E0C0A))
@@ -312,10 +311,10 @@ abstract class Screen : Activity() {
         return bmp
     }
 
-    internal fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radiusDp).toFloat() }
+    fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply { setColor(color); cornerRadius = dp(radiusDp).toFloat() }
 
     /** House Lights' single glass recipe; focus brightens the face (no rim: dots are the only indicator). */
-    internal fun glass(radiusDp: Int, focused: Boolean = false): Drawable {
+    fun glass(radiusDp: Int, focused: Boolean = false): Drawable {
         val face = GradientDrawable().apply {
             setColor(if (focused) GLASS_FOCUSED else GLASS)
             cornerRadius = dp(radiusDp).toFloat()
@@ -508,7 +507,7 @@ abstract class Screen : Activity() {
     }
 
     /** Something arrives (a panel, an overlay, a line of text): [ENTER_MS], easing out. Chain the target values. */
-    internal fun View.enter(ms: Long = ENTER_MS): android.view.ViewPropertyAnimator =
+    fun View.enter(ms: Long = ENTER_MS): android.view.ViewPropertyAnimator =
         animate().setDuration(ms).setInterpolator(EASE_OUT)
 
     /** Something leaves: [QUICK_MS], easing in, so it gets out of the way faster than it came. */
@@ -770,7 +769,7 @@ abstract class Screen : Activity() {
     }
 
     /** Focus lifts and subtly scales the card above its neighbours with no outline or heavy shadow. */
-    internal fun View.lift(on: Boolean, scale: Float = CARD_GROW, shadow: Boolean = true) {
+    fun View.lift(on: Boolean, scale: Float = CARD_GROW, shadow: Boolean = true) {
         foreground = null
         if (android.os.Build.VERSION.SDK_INT >= 28 && !shadow) outlineSpotShadowColor = Color.TRANSPARENT
         grow(on, scale)
@@ -877,7 +876,7 @@ abstract class Screen : Activity() {
     }
 
     /** A thin rounded watched-so-far bar over a dark track. */
-    internal fun progressBar(progress: Float, color: Int = TUNGSTEN) = LinearLayout(this).apply {
+    fun progressBar(progress: Float, color: Int = TUNGSTEN) = LinearLayout(this).apply {
         val p = progress.coerceIn(0f, 1f)
         background = rounded(PROGRESS_TRACK, 2)
         outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
@@ -1337,12 +1336,12 @@ abstract class Screen : Activity() {
         const val CHIP_REST = 0xE6191512.toInt() // list chips over posters: near-solid smoked glass
         const val CHIP_FOCUSED = 0xFF4C4136.toInt()
         const val PROGRESS_TRACK = 0x9938322C.toInt() // visible over both light and dark poster art without a scrim
-        internal val pool = Executors.newFixedThreadPool(6)
+        val pool = Executors.newFixedThreadPool(6)
     }
 }
 
 /** One changelog entry and the "### " heading it sits under (New, Easier to use, Fixes), null above the first. */
-internal class Change(
+class Change(
     val group: String?,
     val text: String,
     val spotlight: Boolean = false,
@@ -1362,16 +1361,16 @@ internal class Change(
     val summary: String get() = path?.let { description.substring(0, it.range.first).trimEnd() } ?: description
 }
 
-internal data class PlayerExample(val name: String, val icon: String)
+data class PlayerExample(val name: String, val icon: String)
 
 private val changeSettingsPath = Regex("""(?:^|(?<=\.)\s+)\*\*((?:Settings|Audio & subtitles) → [^*]+)\*\*\.?$""")
 
 /** Spotlight markers set the short first view. Older changelogs fall back to their first seven entries. */
-internal fun showcaseHighlights(changes: List<Change>): List<Change> =
+fun showcaseHighlights(changes: List<Change>): List<Change> =
     changes.filter { it.spotlight }.ifEmpty { changes.take(7) }
 
 /** The entries under "## [version]" in CHANGELOG.md, without their "- "; empty when that version has no section. */
-internal fun changesFor(changelog: String, version: String): List<Change> {
+fun changesFor(changelog: String, version: String): List<Change> {
     val lines = changelog.lines()
     val start = lines.indexOfFirst { it.trim() == "## $version" }.takeIf { it >= 0 } ?: return emptyList()
     var group: String? = null
@@ -1403,7 +1402,7 @@ internal fun changesFor(changelog: String, version: String): List<Change> {
 }
 
 /** A changelog entry as it reads on screen: **bold** in bold, `code` and the other marks left out. */
-internal fun changeLine(change: String): CharSequence {
+fun changeLine(change: String): CharSequence {
     val out = android.text.SpannableStringBuilder()
     Regex("""\*\*(.+?)\*\*|`(.+?)`""").let { marks ->
         var at = 0

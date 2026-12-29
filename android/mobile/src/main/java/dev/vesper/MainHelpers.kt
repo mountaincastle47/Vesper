@@ -95,11 +95,7 @@ internal fun cardLoadWindow(scrollX: Int, viewWidth: Int, step: Int, total: Int)
 
 internal fun initialRowCards(wide: Boolean): Int = if (wide) WIDE_ROW_START_CARDS else ROW_START_CARDS
 
-internal fun shouldSkipRepeat(held: Boolean, wide: Boolean, repeatCount: Int): Boolean =
-    wide && held && repeatCount % 2 != 0
-
-internal fun rowGlideDuration(held: Boolean, wide: Boolean, repeatDelay: Long): Long =
-    if (held) repeatDelay * (if (wide) 2 else 1) else 200L
+// shouldSkipRepeat and rowGlideDuration live in android/core Cards.kt
 
 internal fun artDelay(held: Boolean, cached: Boolean, ready: Boolean): Long =
     if (ready) 0L else if (held) 280L else if (cached) 0L else 120L

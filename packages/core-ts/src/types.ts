@@ -7,17 +7,20 @@ export type VisualProfile = "kai" | "vivid" | "original";
 export type AudioPreset = "default" | "cinema" | "night";
 
 export interface ProfileSettings {
+  appLanguage?: "ko" | "en";
   streamPreference: StreamPreference;
   streamSortOrder?: StreamSortOrder;
   autoPlayBest: boolean;
   autoSwitchOnBuffer?: boolean;
-  disableP2P: boolean;
-  rtxVsrEnabled: boolean;
-  anime4kPreset: Anime4KPreset;
-  svpEnabled: boolean;
-  visualProfile: VisualProfile;
-  audioPreset: AudioPreset;
-  dialogueBoost: boolean;
+  disableP2P?: boolean;
+  webosCodecSafe?: boolean;
+  autoSyncSubs?: boolean;
+  rtxVsrEnabled?: boolean;
+  anime4kPreset?: Anime4KPreset;
+  svpEnabled?: boolean;
+  visualProfile?: VisualProfile;
+  audioPreset?: AudioPreset;
+  dialogueBoost?: boolean;
   oledMode: boolean;
   uiScale?: number;
   autoHideNav: boolean;
@@ -43,7 +46,7 @@ export interface ProfileSettings {
   autoSkipOutroBinge?: boolean;
   autoSkipOutroMode?: AutoSkipMode;
   showSkipNotifications?: boolean;
-  streamingServerUrl: string;
+  streamingServerUrl?: string;
   firstRunDone: boolean;
 }
 
@@ -139,6 +142,7 @@ export interface RawStream {
   url?: string;
   infoHash?: string;
   fileIdx?: number;
+  sources?: string[];
   externalUrl?: string;
   subtitles?: Array<{ id?: string; url: string; lang: string }>;
   behaviorHints?: {
@@ -180,6 +184,8 @@ export interface RankedStream {
   sizeLabel: string;
   score: number;
   isBestMatch: boolean;
+  codecWarning?: string;
+  codecWarningCode?: "unsupported_audio" | "dv_only" | "both";
   headers: string[];
 }
 

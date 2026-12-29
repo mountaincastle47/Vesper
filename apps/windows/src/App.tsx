@@ -455,11 +455,11 @@ export const App: React.FC = () => {
         show_notification: s.showSkipNotifications !== false,
       }),
     ]);
-    mpvApi.setAnime4K(s.anime4kPreset);
-    mpvApi.setVisualProfile(s.visualProfile);
-    mpvApi.setAudioPreset(s.audioPreset);
-    mpvApi.setDialogueBoost(s.dialogueBoost, 2);
-    mpvApi.setSvp(s.svpEnabled);
+    mpvApi.setAnime4K(s.anime4kPreset ?? "off");
+    mpvApi.setVisualProfile(s.visualProfile ?? "kai");
+    mpvApi.setAudioPreset(s.audioPreset ?? "default");
+    mpvApi.setDialogueBoost(Boolean(s.dialogueBoost), 2);
+    mpvApi.setSvp(Boolean(s.svpEnabled));
   }, []);
 
   const handleUpdateSettings = useCallback(

@@ -1096,3 +1096,160 @@ html.cursor-hidden * {
   border-color: rgba(251, 191, 36, 0.45);
   color: #fcd34d;
 }
+
+/* Shared @vesper/ui Desktop Parity Styles (TvSelect, Wide Cards, Switches) */
+.tv-select-wrap {
+  position: relative;
+  display: inline-block;
+  min-width: 170px;
+}
+.tv-select-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+.tv-select-trigger:hover,
+.tv-select-trigger:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: var(--accent, #6b8aff);
+  outline: none;
+}
+.tv-select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 10px;
+}
+.tv-select-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 100%;
+  max-height: 280px;
+  overflow-y: auto;
+  background: #121216;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.72);
+  z-index: 90;
+  padding: 4px;
+}
+.tv-select-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.tv-select-option:hover,
+.tv-select-option:focus-visible {
+  background: rgba(255, 255, 255, 0.1);
+  outline: none;
+}
+.tv-select-option.selected {
+  background: rgba(107, 138, 255, 0.2);
+  font-weight: 600;
+}
+.tv-select-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #6b8aff;
+  margin-left: 10px;
+  flex-shrink: 0;
+}
+.tv-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tv-switch.on {
+  background: rgba(74, 222, 128, 0.18);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: #4ade80;
+}
+.tv-switch .sw-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: currentColor;
+  margin-right: 7px;
+}
+.poster-card.wide {
+  width: 280px;
+}
+.poster-card.wide .poster-img-wrap {
+  aspect-ratio: 16 / 9;
+}
+.poster-wide-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 35%, rgba(0, 0, 0, 0.85) 100%);
+  pointer-events: none;
+}
+.poster-wide-meta {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  pointer-events: none;
+}
+.poster-wide-title {
+  font-weight: 600;
+  font-size: 14px;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.poster-wide-sub {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.72);
+  margin-top: 2px;
+}
+.poster-focus-bar {
+  display: none;
+}
+.lang-switcher {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.45);
+}
+.lang-switcher button {
+  padding: 5px 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.lang-switcher button.active {
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-weight: 600;
+}

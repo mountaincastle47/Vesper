@@ -67,6 +67,29 @@
         }
       ],
       "expectedTopId": "false-substring"
+    },
+    {
+      "name": "double_digit_episode_matches_exact_not_prefix",
+      "videoId": "tt0944947:1:10",
+      "titleName": "Game of Thrones",
+      "streams": [
+        {
+          "id": "ep1",
+          "filename": "Game.of.Thrones.S01E01.2160p.WEB-DL.mkv",
+          "title": "Game of Thrones S01E01",
+          "expectedEpisodeAccuracy": 0,
+          "expectedTitleAccuracy": 2
+        },
+        {
+          "id": "ep10",
+          "filename": "Game.of.Thrones.S01E10.2160p.WEB-DL.mkv",
+          "title": "Game of Thrones S01E10",
+          "expectedEpisodeAccuracy": 2,
+          "expectedTitleAccuracy": 2
+        }
+      ],
+      "expectedTopId": "ep10",
+      "expectedBottomId": "ep1"
     }
   ]
 }

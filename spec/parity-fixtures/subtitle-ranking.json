@@ -14,6 +14,12 @@
       "expectedValid": false
     },
     {
+      "name": "sparse_korean_below_20_percent_fails",
+      "lang": "ko",
+      "sample": "1\n00:00:01,000 --> 00:00:03,000\n안녕 This is almost entirely English text with very few Korean characters at all.\n\n2\n00:00:04,000 --> 00:00:06,000\nAnother long English dialogue line without Hangul script.\n",
+      "expectedValid": false
+    },
+    {
       "name": "japanese_script_passes",
       "lang": "ja",
       "sample": "1\n00:00:01,000 --> 00:00:03,000\nこんにちは、はじめまして。\n\n2\n00:00:04,000 --> 00:00:06,000\nこれは日本語の字幕です。\n",

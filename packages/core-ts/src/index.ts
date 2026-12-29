@@ -9,3 +9,6 @@ export * from "./languages";
 export * from "./updater";
 export * from "./ranking";
 export * from "./scriptValidation";
+export * from "./stremio";
+export * from "./streamsResolver";
+export * from "./profiles";

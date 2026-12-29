@@ -1,0 +1,21 @@
+{
+  "name": "@vesper/ui",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts",
+    "./i18n": "./src/i18n.tsx",
+    "./components/*": "./src/components/*.tsx",
+    "./pages/*": "./src/pages/*.tsx",
+    "./hooks/*": "./src/hooks/*.ts"
+  },
+  "types": "./src/index.ts",
+  "peerDependencies": {
+    "@vesper/core": "*",
+    "lucide-react": "^0.469.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.0.0"
+  }
+}

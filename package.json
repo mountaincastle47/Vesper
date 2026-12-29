@@ -9,9 +9,10 @@
   ],
   "scripts": {
     "test:core": "vitest run packages/core-ts/src",
+    "test:ui": "vitest run packages/ui-ts/src",
     "test:windows": "npm --workspace vesper-windows run test && npm --workspace vesper-windows run build",
     "test:webos": "npm --workspace vesper-webos run test",
-    "test:ts": "npm run test:core && npm run test:windows && npm run test:webos",
+    "test:ts": "npm run test:core && npm run test:ui && npm run test:windows && npm run test:webos",
     "build:webos": "npm --workspace vesper-webos run package:ipk",
     "build:webos:nop2p": "npm --workspace vesper-webos run package:ipk:nop2p",
     "build:webos:all": "npm --workspace vesper-webos run package:ipk:all",

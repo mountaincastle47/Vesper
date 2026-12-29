@@ -1,0 +1,15 @@
+{
+  "description": "Cross-platform ISO-639 / BCP-47 language matching parity fixtures.",
+  "languageCases": [
+    { "input": "kor", "expectedCode": "ko" },
+    { "input": "ko-KR", "expectedCode": "ko" },
+    { "input": "Korean", "expectedCode": "ko" },
+    { "input": "eng", "expectedCode": "en" },
+    { "input": "en-US", "expectedCode": "en" },
+    { "input": "jpn", "expectedCode": "ja" },
+    { "input": "fre", "expectedCode": "fr" },
+    { "input": "fra", "expectedCode": "fr" },
+    { "input": "ger", "expectedCode": "de" },
+    { "input": "deu", "expectedCode": "de" }
+  ]
+}

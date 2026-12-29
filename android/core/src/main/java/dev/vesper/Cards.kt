@@ -1,7 +1,6 @@
 package dev.vesper
 
-import dev.vesper.mobile.R
-
+import dev.vesper.core.R
 import android.animation.ValueAnimator
 import android.graphics.Color
 import android.graphics.Outline
@@ -23,7 +22,13 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.math.abs
 
-internal fun pickCardImageUrl(
+fun shouldSkipRepeat(held: Boolean, wide: Boolean, repeatCount: Int): Boolean =
+    wide && held && repeatCount % 2 != 0
+
+fun rowGlideDuration(held: Boolean, wide: Boolean, repeatDelay: Long): Long =
+    if (held) repeatDelay * (if (wide) 2 else 1) else 200L
+
+fun pickCardImageUrl(
     live: Boolean,
     wide: Boolean,
     settled: Boolean,
@@ -35,17 +40,23 @@ internal fun pickCardImageUrl(
     else -> posterUrl ?: artUrl
 }
 
-internal fun needsCardMeta(
+fun needsCardMeta(
     live: Boolean,
     wide: Boolean,
     posterUrl: String?,
     artUrl: String?,
 ): Boolean = (posterUrl == null && artUrl == null) || (!live && wide && artUrl == null)
 
-internal fun cardNeedsTitle(live: Boolean, wide: Boolean, loadedUrl: String?, posterUrl: String?): Boolean =
-    loadedUrl == null || (!live && (wide || loadedUrl != posterUrl))
+fun cardNeedsTitle(
+    live: Boolean,
+    wide: Boolean,
+    loadedUrl: String?,
+    posterUrl: String?,
+    fallbackPosterUrl: String? = null,
+): Boolean =
+    loadedUrl == null || (!live && (wide || (loadedUrl != posterUrl && loadedUrl != fallbackPosterUrl)))
 
-internal fun isLogoImage(
+fun isLogoImage(
     hasAlpha: Boolean,
     bitmapWidth: Int,
     bitmapHeight: Int,
@@ -59,10 +70,10 @@ internal fun isLogoImage(
     return abs(shape - target) > 0.25f
 }
 
-internal fun railTargetScroll(index: Int, stepPx: Int, stripWidthPx: Int, scrollerWidthPx: Int): Int =
+fun railTargetScroll(index: Int, stepPx: Int, stripWidthPx: Int, scrollerWidthPx: Int): Int =
     minOf(index * stepPx, (stripWidthPx - scrollerWidthPx).coerceAtLeast(0))
 
-internal fun isCardVisibleInRail(
+fun isCardVisibleInRail(
     isFocused: Boolean,
     cardLeftPx: Int,
     cardRightPx: Int,
@@ -72,7 +83,7 @@ internal fun isCardVisibleInRail(
     cullLeft: Boolean,
 ): Boolean = !cullLeft || isFocused || (cardRightPx - scrollXPx > paddingStartPx && cardLeftPx - scrollXPx < scrollerWidthPx)
 
-internal fun cardBadgeLabel(grid: Boolean, finished: Boolean, newEpisodes: Int): String? = when {
+fun cardBadgeLabel(grid: Boolean, finished: Boolean, newEpisodes: Int): String? = when {
     newEpisodes > 0 -> "+$newEpisodes"
     grid && finished -> "✓"
     else -> null
@@ -81,7 +92,7 @@ internal fun cardBadgeLabel(grid: Boolean, finished: Boolean, newEpisodes: Int):
 /**
  * Shared media card across Home, Movies, Shows, My Lists, Discover, Details, Search, and Live TV.
  */
-internal class MediaCardView(
+class MediaCardView(
     private val screen: Screen,
     val titleName: String,
     var posterUrl: String?,
@@ -99,6 +110,7 @@ internal class MediaCardView(
     val fadeIn: Boolean = true,
     val retryOnFailure: Boolean = false,
     val liftShadow: Boolean = true,
+    var fallbackPosterUrl: String? = null,
 ) : FrameLayout(screen) {
 
     var payload: Any? = null
@@ -273,7 +285,7 @@ internal class MediaCardView(
             face.alpha = 1f
         }
         var now = true // from memory: no fade, it's simply there
-        val fallbackArt = artUrl?.takeIf { it != url && !wide }
+        val fallbackArt = fallbackPosterUrl?.takeIf { it != url && !wide } ?: artUrl?.takeIf { it != url && !wide }
         Images.load(url, image, imageWidth, orElse = fallbackArt, failed = {
             if (retryOnFailure) {
                 android.util.Log.w("Vesper", "search poster failed: ${android.net.Uri.parse(url).host ?: "none"}" +
@@ -288,7 +300,7 @@ internal class MediaCardView(
             }
         }) {
             if (live) fitLogo()
-            val showTitle = cardNeedsTitle(live, wide, image.tag as? String, posterUrl)
+            val showTitle = cardNeedsTitle(live, wide, image.tag as? String, posterUrl, fallbackPosterUrl)
             if (showTitle) titleShade.visibility = View.VISIBLE
             else if (titleShadeMade.isInitialized()) titleShade.visibility = View.GONE
             if (showTitle || nameMade.isInitialized()) nameView.visibility = if (showTitle) View.VISIBLE else View.INVISIBLE
@@ -330,7 +342,7 @@ internal class MediaCardView(
  * Shared horizontal card rail with D-pad left/right step navigation, focus memory,
  * smooth scrolling, and left-margin visibility culling so cards never clip as slivers.
  */
-internal class HorizontalCardRail(
+class HorizontalCardRail(
     screen: Screen,
     private val cardGapPx: Int,
     private val paddingStartPx: Int,

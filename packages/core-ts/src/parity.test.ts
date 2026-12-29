@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import streamFixtures from "../../../spec/parity-fixtures/stream-ranking.json";
 import subtitleFixtures from "../../../spec/parity-fixtures/subtitle-ranking.json";
+import languageFixtures from "../../../spec/parity-fixtures/language-matching.json";
+import { findWorldLang } from "./languages";
 import {
   episodeAccuracyForText,
   titleAccuracyForText,
@@ -46,6 +48,13 @@ describe("@vesper/core cross-platform parity fixtures", () => {
       );
       expect(ranked[0].id).toBe(rc.expectedTopId);
       expect(ranked[ranked.length - 1].id).toBe(rc.expectedBottomId);
+    });
+  }
+
+  for (const lc of languageFixtures.languageCases) {
+    it(`lang: ${lc.input} -> ${lc.expectedCode}`, () => {
+      const found = findWorldLang(lc.input);
+      expect(found?.code).toBe(lc.expectedCode);
     });
   }
 

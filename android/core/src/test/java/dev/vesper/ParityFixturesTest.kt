@@ -54,4 +54,27 @@ class ParityFixturesTest {
             assertEquals(tc.getString("name"), tc.getBoolean("expectedValid"), valid)
         }
     }
+
+    @Test
+    fun languageMatchingFixturesMatchSpec() {
+        val root = loadFixture("language-matching.json")
+        val cases = root.getJSONArray("languageCases")
+        for (i in 0 until cases.length()) {
+            val tc = cases.getJSONObject(i)
+            val input = tc.getString("input")
+            val expected = tc.getString("expectedCode")
+            val normalized = SmartSubtitlePicker.normalizeLang(input).first
+            assertEquals("normalizeLang($input)", expected, normalized)
+        }
+    }
+
+    @Test
+    fun addonsAndDetailsLogicHelpers() {
+        assertEquals("https://example.com/manifest.json", AddonsLogic.normalizeManifestUrl("stremio://example.com"))
+        assertEquals("https://example.com/manifest.json", AddonsLogic.normalizeManifestUrl("example.com/manifest.json"))
+        assertEquals("S01E05", DetailsLogic.formatEpisodeCode(1, 5))
+        assertEquals(true, DetailsLogic.isValidPin("1234"))
+        assertEquals(false, DetailsLogic.isValidPin("12a4"))
+        assertEquals("Slow Horses", DetailsLogic.normalizeSearchQuery("  Slow   Horses  "))
+    }
 }
