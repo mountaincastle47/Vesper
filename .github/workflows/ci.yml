@@ -29,6 +29,15 @@ jobs:
         working-directory: apps/webos
       - run: node scripts/run-ipk-virtual.mjs --no-p2p --check-only
         working-directory: apps/webos
+      - name: Upload LG webOS IPK artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: webos-ipks
+          path: |
+            apps/webos/release/com.mountaincastle47.vesper_*_all.ipk
+            apps/webos/release/com.mountaincastle47.vesperdirect_*_all.ipk
+          if-no-files-found: error
 
   windows:
     runs-on: windows-latest
@@ -41,6 +50,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npm run test:windows
+      - run: npm --workspace vesper-windows run build
       - name: Fetch real runtime (libmpv-2.dll + Anime4K) on tags or manual dispatch
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         shell: pwsh
@@ -54,6 +64,13 @@ jobs:
       - name: Build Windows NSIS installer bundle
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         run: npm run build:windows
+      - name: Upload Windows NSIS installer artifact
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: apps/windows/src-tauri/target/release/bundle/nsis/Vesper_*_x64-setup.exe
+          if-no-files-found: error
 
   android:
     runs-on: ubuntu-latest
@@ -90,3 +107,50 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: ./gradlew :core:testDebugUnitTest :tv:testDebugUnitTest :mobile:testDebugUnitTest :tv:lintDebug :mobile:lintDebug :tv:assembleRelease :mobile:assembleRelease --no-daemon
+      - name: Stage and upload Android APK artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          mkdir -p android-release-apks
+          cp android/tv/build/outputs/apk/release/tv-release.apk "android-release-apks/Vesper-TV-${GITHUB_REF_NAME}.apk"
+          cp android/mobile/build/outputs/apk/release/mobile-release.apk "android-release-apks/Vesper-Mobile-${GITHUB_REF_NAME}.apk"
+      - name: Upload Android APK artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: android-release-apks/*.apk
+          if-no-files-found: error
+
+  release:
+    needs: [core-and-webos, windows, android]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Verify all 5 artifacts and compute SHA-256 checksums
+        run: |
+          ls -lh release-artifacts
+          test "$(ls release-artifacts/Vesper_*_x64-setup.exe | wc -l)" -ge 1
+          test "$(ls release-artifacts/Vesper-TV-*.apk | wc -l)" -eq 1
+          test "$(ls release-artifacts/Vesper-Mobile-*.apk | wc -l)" -eq 1
+          test "$(ls release-artifacts/com.mountaincastle47.vesper_*_all.ipk | wc -l)" -eq 1
+          test "$(ls release-artifacts/com.mountaincastle47.vesperdirect_*_all.ipk | wc -l)" -eq 1
+          (cd release-artifacts && sha256sum * > SHA256SUMS.txt)
+          cat release-artifacts/SHA256SUMS.txt
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-artifacts/* --clobber
+          else
+            gh release create "$TAG" release-artifacts/* --title "Vesper $TAG" --generate-notes
+          fi

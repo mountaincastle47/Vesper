@@ -979,7 +979,25 @@ export const SettingsPage: React.FC<Props> = ({
 
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>P2P Torrent Engine</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
+                  <span>P2P Torrent Engine</span>
+                  <span
+                    title="Built-in Rust librqbit P2P engine (Beta). Windows Firewall may prompt on first torrent playback. External Stremio Service (127.0.0.1:11470) and Debrid addons work seamlessly alongside it."
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      letterSpacing: "0.04em",
+                      textTransform: "uppercase",
+                      padding: "2px 7px",
+                      borderRadius: 999,
+                      background: "rgba(245, 197, 24, 0.16)",
+                      color: "#f5c518",
+                      border: "1px solid rgba(245, 197, 24, 0.35)",
+                    }}
+                  >
+                    Beta
+                  </span>
+                </div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
                   Status:{" "}
                   {s.disableP2P
@@ -988,7 +1006,7 @@ export const SettingsPage: React.FC<Props> = ({
                     ? "Checking…"
                     : serverOk
                     ? "External Stremio Service connected (preferred)"
-                    : "Built-in Rust P2P Engine ready (zero setup · external server optional)"}
+                    : "Built-in Rust P2P Engine (Beta) ready — Windows Firewall may prompt on first torrent; Stremio Service & Debrid also supported"}
                 </div>
               </div>
               <input

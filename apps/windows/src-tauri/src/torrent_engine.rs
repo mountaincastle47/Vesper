@@ -2,11 +2,15 @@ use librqbit::api::TorrentIdOrHash;
 use librqbit::{AddTorrent, AddTorrentOptions, ManagedTorrent, Session, SessionOptions};
 use serde::Serialize;
 use std::collections::HashSet;
+use std::future::Future;
 use std::io::SeekFrom;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt, AsyncWriteExt, BufReader};
+use std::time::Duration;
+use tokio::io::{
+    AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncSeek, AsyncSeekExt, AsyncWriteExt, BufReader,
+};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
@@ -22,6 +26,11 @@ const FALLBACK_TRACKERS: &[&str] = &[
 const VIDEO_EXTENSIONS: &[&str] = &[
     ".mkv", ".mp4", ".m4v", ".mov", ".webm", ".avi", ".ts", ".m2ts", ".mpg", ".mpeg", ".wmv",
 ];
+
+const CACHE_DIR_PREFIX: &str = "vesper-p2p-";
+const METADATA_TIMEOUT: Duration = Duration::from_secs(20);
+const CHUNK_READ_TIMEOUT: Duration = Duration::from_secs(25);
+const STREAM_CHUNK_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Serialize, Debug)]
 pub struct StartedTorrentStream {
@@ -61,6 +70,7 @@ struct ActiveStream {
     file_name: String,
     file_size: u64,
     handle: Arc<ManagedTorrent>,
+    cancel: CancellationToken,
 }
 
 struct HttpServerState {
@@ -77,9 +87,82 @@ pub struct TorrentEngine {
     shutting_down: AtomicBool,
 }
 
+#[cfg(windows)]
+fn is_process_alive(pid: u32) -> bool {
+    use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows::Win32::System::Threading::{
+        GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return false;
+        };
+        let mut exit_code: u32 = 0;
+        let ok = GetExitCodeProcess(handle, &mut exit_code).is_ok();
+        let _ = CloseHandle(handle);
+        ok && exit_code == STILL_ACTIVE.0 as u32
+    }
+}
+
+#[cfg(not(windows))]
+fn is_process_alive(_pid: u32) -> bool {
+    false
+}
+
+/// Remove orphaned `vesper-p2p-<old_pid>` temp folders left behind by crashed processes,
+/// while never touching the active PID or any currently running process's folder.
+pub fn sweep_stale_cache_dirs_in<F>(base_dir: &Path, current_pid: u32, is_pid_alive: F) -> usize
+where
+    F: Fn(u32) -> bool,
+{
+    let Ok(entries) = std::fs::read_dir(base_dir) else {
+        return 0;
+    };
+    let mut removed = 0usize;
+    for entry in entries.flatten() {
+        let file_name = entry.file_name();
+        let Some(name) = file_name.to_str() else {
+            continue;
+        };
+        let Some(pid_str) = name.strip_prefix(CACHE_DIR_PREFIX) else {
+            continue;
+        };
+        let Ok(pid) = pid_str.parse::<u32>() else {
+            continue;
+        };
+        if pid == current_pid || is_pid_alive(pid) {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() && std::fs::remove_dir_all(&path).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+pub async fn wait_for_metadata_bounded<F, E>(fut: F, timeout: Duration) -> Result<(), String>
+where
+    F: Future<Output = Result<(), E>>,
+    E: std::fmt::Display,
+{
+    tokio::time::timeout(timeout, fut)
+        .await
+        .map_err(|_| {
+            format!(
+                "timed out after {}s waiting for torrent metadata from peers",
+                timeout.as_secs()
+            )
+        })?
+        .map_err(|e| format!("torrent metadata initialization failed: {e}"))
+}
+
 impl TorrentEngine {
     pub fn new() -> Self {
-        let cache_dir = std::env::temp_dir().join(format!("vesper-p2p-{}", std::process::id()));
+        let pid = std::process::id();
+        let temp_dir = std::env::temp_dir();
+        let _ = sweep_stale_cache_dirs_in(&temp_dir, pid, is_process_alive);
+        let cache_dir = temp_dir.join(format!("{CACHE_DIR_PREFIX}{pid}"));
         Self {
             cache_dir,
             session: Mutex::new(None),
@@ -141,9 +224,11 @@ impl TorrentEngine {
                     accept_res = listener.accept() => {
                         match accept_res {
                             Ok((stream, _)) => {
+                                let _ = stream.set_nodelay(true);
                                 let active_clone = active_ref.clone();
+                                let srv_cancel = cancel_child.clone();
                                 tokio::spawn(async move {
-                                    let _ = handle_active_stream_connection(stream, active_clone).await;
+                                    let _ = handle_active_stream_connection(stream, active_clone, srv_cancel).await;
                                 });
                             }
                             Err(_) => break,
@@ -164,6 +249,24 @@ impl TorrentEngine {
         trackers: &[String],
         disable_p2p: bool,
     ) -> Result<StartedTorrentStream, String> {
+        self.start_stream_with_timeout(
+            info_hash_or_magnet,
+            file_idx,
+            trackers,
+            disable_p2p,
+            METADATA_TIMEOUT,
+        )
+        .await
+    }
+
+    pub async fn start_stream_with_timeout(
+        &self,
+        info_hash_or_magnet: &str,
+        file_idx: Option<usize>,
+        trackers: &[String],
+        disable_p2p: bool,
+        metadata_timeout: Duration,
+    ) -> Result<StartedTorrentStream, String> {
         if disable_p2p {
             return Err("P2P streaming is disabled in Vesper settings".to_string());
         }
@@ -183,10 +286,18 @@ impl TorrentEngine {
             overwrite: true,
             ..Default::default()
         };
-        let add_resp = session
-            .add_torrent(AddTorrent::from_url(&magnet), Some(opts))
-            .await
-            .map_err(|e| format!("failed to add torrent: {e}"))?;
+        let add_resp = tokio::time::timeout(
+            metadata_timeout,
+            session.add_torrent(AddTorrent::from_url(&magnet), Some(opts)),
+        )
+        .await
+        .map_err(|_| {
+            format!(
+                "timed out after {}s resolving torrent magnet metadata from peers",
+                metadata_timeout.as_secs()
+            )
+        })?
+        .map_err(|e| format!("failed to add torrent: {e}"))?;
 
         let (torrent_id, handle) = match add_resp {
             librqbit::AddTorrentResponse::Added(id, h)
@@ -196,22 +307,31 @@ impl TorrentEngine {
             }
         };
 
-        tokio::time::timeout(std::time::Duration::from_secs(35), handle.wait_until_initialized())
-            .await
-            .map_err(|_| "timed out waiting for torrent metadata from peers".to_string())?
-            .map_err(|e| format!("torrent metadata initialization failed: {e}"))?;
+        if let Err(err) =
+            wait_for_metadata_bounded(handle.wait_until_initialized(), metadata_timeout).await
+        {
+            // Purge dead/0-seed torrent immediately so failover starts clean
+            let _ = session.delete(TorrentIdOrHash::Id(torrent_id), true).await;
+            return Err(err);
+        }
 
-        let files: Vec<(String, u64)> = handle
-            .with_metadata(|meta| {
-                meta.file_infos
-                    .iter()
-                    .map(|fi| (fi.relative_filename.to_string_lossy().into_owned(), fi.len))
-                    .collect()
-            })
-            .map_err(|e| format!("failed to inspect torrent file list: {e}"))?;
+        let files: Vec<(String, u64)> = match handle.with_metadata(|meta| {
+            meta.file_infos
+                .iter()
+                .map(|fi| (fi.relative_filename.to_string_lossy().into_owned(), fi.len))
+                .collect()
+        }) {
+            Ok(f) => f,
+            Err(e) => {
+                let _ = session.delete(TorrentIdOrHash::Id(torrent_id), true).await;
+                return Err(format!("failed to inspect torrent file list: {e}"));
+            }
+        };
 
-        let chosen_idx = select_video_file_idx(&files, file_idx)
-            .ok_or_else(|| "torrent contains no playable files".to_string())?;
+        let Some(chosen_idx) = select_video_file_idx(&files, file_idx) else {
+            let _ = session.delete(TorrentIdOrHash::Id(torrent_id), true).await;
+            return Err("torrent contains no playable files".to_string());
+        };
         let (file_name, file_size) = files[chosen_idx].clone();
 
         let mut only_files = HashSet::new();
@@ -221,6 +341,7 @@ impl TorrentEngine {
         let token = format!("t{}", self.token_counter.fetch_add(1, Ordering::SeqCst));
         let info_hash_hex = handle.info_hash().as_string();
         let url = format!("http://127.0.0.1:{port}/stream/{token}");
+        let stream_cancel = CancellationToken::new();
 
         {
             let mut active_guard = self.active.write().await;
@@ -232,6 +353,7 @@ impl TorrentEngine {
                 file_name: file_name.clone(),
                 file_size,
                 handle,
+                cancel: stream_cancel,
             });
         }
 
@@ -250,6 +372,8 @@ impl TorrentEngine {
             guard.take()
         };
         if let Some(active) = prev {
+            // Immediately cancel all active HTTP readers so FileStream drops and releases pieces
+            active.cancel.cancel();
             if let Some(session) = self.session.lock().await.as_ref().cloned() {
                 let _ = session.delete(TorrentIdOrHash::Id(active.torrent_id), true).await;
             }
@@ -267,10 +391,7 @@ impl TorrentEngine {
         };
         let stats = active.handle.stats();
         let (download_speed_mbps, peers) = match stats.live {
-            Some(ref live) => (
-                live.download_speed.mbps,
-                live.snapshot.peer_stats.live,
-            ),
+            Some(ref live) => (live.download_speed.mbps, live.snapshot.peer_stats.live),
             None => (0.0, 0),
         };
         TorrentStatus {
@@ -294,7 +415,9 @@ impl TorrentEngine {
             }
         }
         if let Ok(mut active) = self.active.try_write() {
-            active.take();
+            if let Some(a) = active.take() {
+                a.cancel.cancel();
+            }
         }
         if let Ok(mut sess_guard) = self.session.try_lock() {
             if let Some(session) = sess_guard.take() {
@@ -384,7 +507,6 @@ pub fn select_video_file_idx(files: &[(String, u64)], requested_idx: Option<usiz
         lower.contains("sample") || lower.contains("trailer") || lower.contains("extras/")
     };
 
-    // 1. Largest non-sample video file
     if let Some((idx, _)) = files
         .iter()
         .enumerate()
@@ -394,7 +516,6 @@ pub fn select_video_file_idx(files: &[(String, u64)], requested_idx: Option<usiz
         return Some(idx);
     }
 
-    // 2. Any largest video file
     if let Some((idx, _)) = files
         .iter()
         .enumerate()
@@ -404,7 +525,6 @@ pub fn select_video_file_idx(files: &[(String, u64)], requested_idx: Option<usiz
         return Some(idx);
     }
 
-    // 3. Largest non-empty file overall
     files
         .iter()
         .enumerate()
@@ -456,7 +576,6 @@ pub fn parse_byte_range(header: Option<&str>, total_len: u64) -> ByteRangeResult
     };
 
     if start_str.is_empty() {
-        // Suffix range: bytes=-N
         let Ok(suffix) = end_str.trim().parse::<u64>() else {
             return ByteRangeResult::Unsatisfiable;
         };
@@ -495,6 +614,7 @@ pub fn parse_byte_range(header: Option<&str>, total_len: u64) -> ByteRangeResult
 async fn handle_active_stream_connection(
     stream: TcpStream,
     active_lock: Arc<RwLock<Option<ActiveStream>>>,
+    server_cancel: CancellationToken,
 ) -> std::io::Result<()> {
     let (read_half, mut write_half) = stream.into_split();
     let mut reader = BufReader::new(read_half);
@@ -526,14 +646,20 @@ async fn handle_active_stream_connection(
         let guard = active_lock.read().await;
         guard.as_ref().and_then(|a| {
             if !token.is_empty() && a.token == token {
-                Some((a.handle.clone(), a.file_idx, a.file_name.clone(), a.file_size))
+                Some((
+                    a.handle.clone(),
+                    a.file_idx,
+                    a.file_name.clone(),
+                    a.file_size,
+                    a.cancel.clone(),
+                ))
             } else {
                 None
             }
         })
     };
 
-    let Some((handle, file_idx, file_name, file_size)) = matched else {
+    let Some((handle, file_idx, file_name, file_size, stream_cancel)) = matched else {
         write_half
             .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             .await?;
@@ -552,15 +678,61 @@ async fn handle_active_stream_connection(
         }
     };
 
-    serve_seekable_http(
+    // Per-connection cancellation token triggered immediately if client disconnects (e.g., rapid libmpv seek),
+    // stream stops, or server shuts down — dropping FileStream promptly so old seek offsets never starve playback.
+    let conn_cancel = CancellationToken::new();
+    let disconnect_cancel = conn_cancel.clone();
+    let mut raw_read = reader.into_inner();
+    let watcher = tokio::spawn(async move {
+        let mut probe = [0u8; 16];
+        loop {
+            tokio::select! {
+                _ = disconnect_cancel.cancelled() => break,
+                res = raw_read.read(&mut probe) => {
+                    match res {
+                        Ok(0) | Err(_) => {
+                            disconnect_cancel.cancel();
+                            break;
+                        }
+                        Ok(_) => {}
+                    }
+                }
+            }
+        }
+    });
+
+    let combined_cancel = CancellationToken::new();
+    let c1 = combined_cancel.clone();
+    let c_conn = conn_cancel.clone();
+    let c_stream = stream_cancel.clone();
+    let c_srv = server_cancel.clone();
+    let combiner = tokio::spawn(async move {
+        tokio::select! {
+            _ = c_conn.cancelled() => {}
+            _ = c_stream.cancelled() => {}
+            _ = c_srv.cancelled() => {}
+            _ = c1.cancelled() => {}
+        }
+        c1.cancel();
+    });
+
+    let res = serve_seekable_http(
         method,
         range_header.as_deref(),
         file_stream,
         file_size,
         mime_type_for_filename(&file_name),
         &mut write_half,
+        combined_cancel.clone(),
+        CHUNK_READ_TIMEOUT,
     )
-    .await
+    .await;
+
+    combined_cancel.cancel();
+    conn_cancel.cancel();
+    watcher.abort();
+    combiner.abort();
+    res
 }
 
 pub async fn serve_seekable_http<R, W>(
@@ -570,6 +742,8 @@ pub async fn serve_seekable_http<R, W>(
     total_len: u64,
     content_type: &str,
     writer: &mut W,
+    cancel: CancellationToken,
+    read_timeout: Duration,
 ) -> std::io::Result<()>
 where
     R: AsyncRead + AsyncSeek + Unpin,
@@ -582,7 +756,7 @@ where
         return Ok(());
     }
 
-    match parse_byte_range(range_header, total_len) {
+    let (start, to_send) = match parse_byte_range(range_header, total_len) {
         ByteRangeResult::Unsatisfiable => {
             let resp = format!(
                 "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total_len}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -596,22 +770,47 @@ where
                 "HTTP/1.1 206 Partial Content\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{total_len}\r\nContent-Length: {content_len}\r\nConnection: close\r\n\r\n"
             );
             writer.write_all(header.as_bytes()).await?;
-            if method == "GET" {
-                source.seek(SeekFrom::Start(start)).await?;
-                let mut limited = source.take(content_len);
-                let _ = tokio::io::copy(&mut limited, writer).await;
-            }
+            (start, content_len)
         }
         ByteRangeResult::Full => {
             let header = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\nContent-Length: {total_len}\r\nConnection: close\r\n\r\n"
             );
             writer.write_all(header.as_bytes()).await?;
-            if method == "GET" {
-                let _ = tokio::io::copy(&mut source, writer).await;
+            (0u64, total_len)
+        }
+    };
+
+    if method == "GET" && to_send > 0 {
+        if start > 0 {
+            source.seek(SeekFrom::Start(start)).await?;
+        }
+        let mut remaining = to_send;
+        let mut buf = vec![0u8; STREAM_CHUNK_BYTES];
+        while remaining > 0 {
+            let want = (remaining as usize).min(buf.len());
+            let read_res = tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Ok(()),
+                r = tokio::time::timeout(read_timeout, source.read(&mut buf[..want])) => r,
+            };
+            let n = match read_res {
+                Ok(Ok(0)) => break,
+                Ok(Ok(n)) => n,
+                Ok(Err(_)) | Err(_) => break,
+            };
+            let write_res = tokio::select! {
+                biased;
+                _ = cancel.cancelled() => return Ok(()),
+                w = writer.write_all(&buf[..n]) => w,
+            };
+            if write_res.is_err() {
+                break;
             }
+            remaining -= n as u64;
         }
     }
+
     let _ = writer.flush().await;
     Ok(())
 }
@@ -679,6 +878,37 @@ pub async fn get_p2p_status(
 mod tests {
     use super::*;
     use std::io::Cursor;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    struct StalledSeekableReader {
+        dropped: Arc<AtomicBool>,
+    }
+
+    impl Drop for StalledSeekableReader {
+        fn drop(&mut self) {
+            self.dropped.store(true, Ordering::SeqCst);
+        }
+    }
+
+    impl AsyncRead for StalledSeekableReader {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            _buf: &mut tokio::io::ReadBuf<'_>,
+        ) -> Poll<std::io::Result<()>> {
+            Poll::Pending
+        }
+    }
+
+    impl AsyncSeek for StalledSeekableReader {
+        fn start_seek(self: Pin<&mut Self>, _position: SeekFrom) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn poll_complete(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<std::io::Result<u64>> {
+            Poll::Ready(Ok(0))
+        }
+    }
 
     #[test]
     fn selects_requested_file_or_largest_non_sample_video() {
@@ -730,6 +960,25 @@ mod tests {
         assert_eq!(parse_byte_range(Some("bytes=20-10"), 100), ByteRangeResult::Unsatisfiable);
     }
 
+    #[test]
+    fn sweeps_only_dead_pid_cache_dirs_and_preserves_live_and_unrelated_dirs() {
+        let base = std::env::temp_dir().join(format!("vesper-sweep-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("vesper-p2p-1111")).unwrap();
+        std::fs::create_dir_all(base.join("vesper-p2p-2222")).unwrap();
+        std::fs::create_dir_all(base.join("vesper-p2p-3333")).unwrap();
+        std::fs::create_dir_all(base.join("unrelated-folder")).unwrap();
+
+        let removed = sweep_stale_cache_dirs_in(&base, 2222, |pid| pid == 3333);
+        assert_eq!(removed, 1);
+        assert!(!base.join("vesper-p2p-1111").exists());
+        assert!(base.join("vesper-p2p-2222").exists());
+        assert!(base.join("vesper-p2p-3333").exists());
+        assert!(base.join("unrelated-folder").exists());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[tokio::test]
     async fn enforces_disable_p2p_without_creating_cache_dir() {
         let engine = TorrentEngine::new();
@@ -741,8 +990,62 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn localhost_http_range_server_serves_200_206_416_and_head() {
-        let payload = Arc::new(b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ".to_vec());
+    async fn cold_swarm_metadata_timeout_propagates_clean_error() {
+        let err = wait_for_metadata_bounded(
+            std::future::pending::<Result<(), String>>(),
+            Duration::from_millis(40),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("timed out"), "unexpected error: {err}");
+    }
+
+    #[tokio::test]
+    async fn shutdown_and_cleanup_removes_cache_dir() {
+        let engine = TorrentEngine::new();
+        std::fs::create_dir_all(engine.cache_dir()).unwrap();
+        assert!(engine.cache_dir().exists());
+        engine.shutdown_and_cleanup();
+        assert!(!engine.cache_dir().exists());
+    }
+
+    #[tokio::test]
+    async fn stalled_reader_cancels_and_drops_immediately_on_abort() {
+        let dropped = Arc::new(AtomicBool::new(false));
+        let reader = StalledSeekableReader {
+            dropped: dropped.clone(),
+        };
+        let cancel = CancellationToken::new();
+        let cancel_trigger = cancel.clone();
+        let mut sink = Vec::new();
+
+        let trigger = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            cancel_trigger.cancel();
+        });
+
+        let started = std::time::Instant::now();
+        serve_seekable_http(
+            "GET",
+            Some("bytes=0-1023"),
+            reader,
+            10_000,
+            "video/x-matroska",
+            &mut sink,
+            cancel,
+            Duration::from_secs(10),
+        )
+        .await
+        .unwrap();
+        let _ = trigger.await;
+
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert!(dropped.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn localhost_http_range_server_serves_concurrent_start_mid_end_seeks_and_416() {
+        let payload = Arc::new((0u8..=255).cycle().take(4096).collect::<Vec<u8>>());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let cancel = CancellationToken::new();
@@ -755,6 +1058,7 @@ mod tests {
                     _ = cancel_srv.cancelled() => break,
                     Ok((stream, _)) = listener.accept() => {
                         let data = data_srv.clone();
+                        let req_cancel = cancel_srv.clone();
                         tokio::spawn(async move {
                             let (read_half, mut write_half) = stream.into_split();
                             let mut reader = BufReader::new(read_half);
@@ -781,6 +1085,8 @@ mod tests {
                                 data.len() as u64,
                                 "video/x-matroska",
                                 &mut write_half,
+                                req_cancel,
+                                Duration::from_secs(5),
                             ).await;
                         });
                     }
@@ -791,29 +1097,75 @@ mod tests {
         let client = reqwest::Client::new();
         let base = format!("http://{addr}/stream/test");
 
-        // 200 Full GET
-        let r200 = client.get(&base).send().await.unwrap();
-        assert_eq!(r200.status().as_u16(), 200);
-        assert_eq!(r200.bytes().await.unwrap().as_ref(), payload.as_slice());
+        // Concurrent MKV-style seeks: header (start), Cues (suffix end), mid-file, full GET, HEAD, 416
+        let (r_head, r_start, r_end, r_mid, r_full, r_416) = tokio::join!(
+            client.head(&base).send(),
+            client.get(&base).header("Range", "bytes=0-63").send(),
+            client.get(&base).header("Range", "bytes=-64").send(),
+            client.get(&base).header("Range", "bytes=1500-1755").send(),
+            client.get(&base).send(),
+            client.get(&base).header("Range", "bytes=99999-100000").send(),
+        );
 
-        // 206 Range GET
-        let r206 = client.get(&base).header("Range", "bytes=10-15").send().await.unwrap();
-        assert_eq!(r206.status().as_u16(), 206);
-        assert_eq!(r206.bytes().await.unwrap().as_ref(), b"ABCDEF");
-
-        // HEAD
-        let rhead = client.head(&base).send().await.unwrap();
-        assert_eq!(rhead.status().as_u16(), 200);
+        let r_head = r_head.unwrap();
+        assert_eq!(r_head.status().as_u16(), 200);
         assert_eq!(
-            rhead.headers().get("accept-ranges").and_then(|v| v.to_str().ok()),
+            r_head.headers().get("accept-ranges").and_then(|v| v.to_str().ok()),
             Some("bytes")
         );
 
-        // 416 Range Not Satisfiable
-        let r416 = client.get(&base).header("Range", "bytes=999-1000").send().await.unwrap();
-        assert_eq!(r416.status().as_u16(), 416);
+        let r_start = r_start.unwrap();
+        assert_eq!(r_start.status().as_u16(), 206);
+        assert_eq!(r_start.bytes().await.unwrap().as_ref(), &payload[0..64]);
+
+        let r_end = r_end.unwrap();
+        assert_eq!(r_end.status().as_u16(), 206);
+        assert_eq!(r_end.bytes().await.unwrap().as_ref(), &payload[4096 - 64..4096]);
+
+        let r_mid = r_mid.unwrap();
+        assert_eq!(r_mid.status().as_u16(), 206);
+        assert_eq!(r_mid.bytes().await.unwrap().as_ref(), &payload[1500..1756]);
+
+        let r_full = r_full.unwrap();
+        assert_eq!(r_full.status().as_u16(), 200);
+        assert_eq!(r_full.bytes().await.unwrap().as_ref(), payload.as_slice());
+
+        let r_416 = r_416.unwrap();
+        assert_eq!(r_416.status().as_u16(), 416);
 
         cancel.cancel();
         let _ = srv_task.await;
+    }
+
+    #[tokio::test]
+    #[ignore = "Requires live BitTorrent DHT/UDP peers; run explicitly for soak testing"]
+    async fn live_public_domain_torrent_smoke() {
+        // Sintel (Blender Foundation open movie, CC-BY)
+        let sintel_hash = "08ada5a7a6183aae1e09d831df6748d566095a10";
+        let engine = TorrentEngine::new();
+        let res = engine
+            .start_stream_with_timeout(sintel_hash, None, &[], false, Duration::from_secs(15))
+            .await;
+        match res {
+            Ok(started) => {
+                println!(
+                    "LIVE_P2P_METADATA_OK: {} ({} bytes) -> {}",
+                    started.file_name, started.file_size, started.url
+                );
+                let client = reqwest::Client::builder()
+                    .timeout(Duration::from_secs(10))
+                    .build()
+                    .unwrap();
+                let head = client.head(&started.url).send().await.unwrap();
+                assert_eq!(head.status().as_u16(), 200);
+                println!("LIVE_P2P_HEAD_OK: status=200");
+            }
+            Err(e) => {
+                println!("LIVE_P2P_TIMEOUT_OR_BLOCKED: {e}");
+            }
+        }
+        engine.stop_active().await;
+        engine.shutdown_and_cleanup();
+        assert!(!engine.cache_dir().exists());
     }
 }

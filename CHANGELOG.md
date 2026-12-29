@@ -1,12 +1,12 @@
 # Changelog
 
-## [Unreleased]
-Major architectural, security, deduplication, performance, P2P, and documentation overhaul across all 5 Vesper editions.
+## v1.1.0
+Major architectural, security, deduplication, performance, embedded P2P, and release-hardening milestone across all 5 Vesper editions.
 
 ### Security, CI & Release Hardening
 - **Removed Hardcoded TMDB API Key:** Eliminated the shared hardcoded TMDB key from `packages/core-ts` and `android/core`; replaced with optional build-time env injection (`VITE_TMDB_API_KEY` / `TMDB_API_KEY`), user-configurable TMDB API Key settings with live verification across all platforms, and graceful addon-metadata fallback when unset.
 - **Strict Android Release Signing:** `:tv:assembleRelease` and `:mobile:assembleRelease` now fail fast unless `android/keystore.properties` or CI signing environment variables are provided, requiring explicit `-PdebugKey` for local/PR debug-signed testing.
-- **Hardened Unified CI:** Removed leftover `apps/webos/.github/workflows/ci.yml`; expanded `.github/workflows/ci.yml` to run `@vesper/ui` tests, Windows frontend `tsc && vite build`, `cargo test`, `cargo check --release`, and tagged/dispatched NSIS installer bundling via `fetch-runtime.ps1`.
+- **Hardened Unified CI & Automated Tag Releases:** Removed leftover `apps/webos/.github/workflows/ci.yml`; gated Windows `npm --workspace vesper-windows run build` unconditionally on every PR and push; added a tag-triggered `release` job in `.github/workflows/ci.yml` that uploads all 5 built artifacts (`Vesper_*_x64-setup.exe`, `Vesper-TV-*.apk`, `Vesper-Mobile-*.apk`, `com.mountaincastle47.vesper_*_all.ipk`, `com.mountaincastle47.vesperdirect_*_all.ipk`) plus `SHA256SUMS.txt` once all CI jobs pass.
 - **Legacy Repo Cleanup:** Archived `mountaincastle47/Alder-webOS-NoP2P` with the `[Archived — Moved to mountaincastle47/Vesper]` notice matching the other legacy repos.
 
 ### Monorepo Deduplication & Parity
@@ -16,16 +16,16 @@ Major architectural, security, deduplication, performance, P2P, and documentatio
 - **Expanded Parity Fixtures:** Added `spec/parity-fixtures/language-matching.json` and expanded stream/subtitle ranking specs verified by both Vitest and JUnit.
 
 ### Refactoring & LG webOS Chromium 79 Performance
-- **Decomposed Monolithic Files:** Split all 6 oversized files into cohesive single-responsibility modules:
-  - `android/tv/.../PlayerActivity.kt` (229.7 KB → 81.7 KB) & `MainActivity.kt` (185.6 KB → 61.6 KB)
-  - `android/mobile/.../PlayerActivity.kt` (124.0 KB → 48.9 KB)
-  - `apps/webos/src/App.tsx` (105.4 KB → 14.5 KB)
-  - `apps/windows/src/components/PlayerOverlay.tsx` (70.1 KB → 41.4 KB) & `App.tsx` (65.4 KB → 54.8 KB)
+- **Decomposed Monolithic Files:** Split all 7 oversized files across Kotlin and TypeScript into cohesive single-responsibility modules:
+  - `android/tv/.../PlayerActivity.kt` (229.7 KB → 84.3 KB), `MainActivity.kt` (185.6 KB → 63.0 KB), and `DetailsActivity.kt` (89.9 KB → 21.0 KB)
+  - `android/mobile/.../PlayerActivity.kt` (124.0 KB → 50.2 KB)
+  - `apps/webos/src/App.tsx` (105.4 KB → 22.2 KB)
+  - `apps/windows/src/components/PlayerOverlay.tsx` (70.1 KB → 42.6 KB) and `App.tsx` (65.4 KB → 18.8 KB, isolating high-frequency playback ticks in `WindowsPlayerContainer`)
 - **webOS Runtime Performance:** Isolated high-frequency playback ticks in `WebOsPlayerContainer`, memoized `NavRail` & `TopBar`, removed expensive `box-shadow` transitions, added `contain: layout style` on poster cards, and tightened 10-foot TopBar spacing so `Anime Schedule` never clips at 1280px.
 - **Windows UI Polish:** Fixed leftover `A` → `V` NavRail logo and added `.browse-stage-root` / `.browse-backdrop` / `.browse-hero` CSS rules for the shared `@vesper/ui` HomePage.
 
-### Windows Embedded P2P Engine
-- **Built-in Rust `librqbit` HTTP Range Streamer (`torrent_engine.rs`):** Enables out-of-the-box Windows P2P torrent streaming with zero external runtime dependencies, preferring an already-running external Stremio Service (`127.0.0.1:11470`) when detected, strictly gated behind `disableP2P`, with automatic temp-cache cleanup on stop/switch/exit and live engine status in Settings.
+### Windows Embedded P2P Engine (Beta)
+- **Built-in Rust `librqbit` HTTP Range Streamer (`torrent_engine.rs`):** Enables out-of-the-box Windows P2P torrent streaming with zero external runtime dependencies, preferring an already-running external Stremio Service (`127.0.0.1:11470`) when detected, strictly gated behind `disableP2P`, with immediate client-disconnect seek-abort cancellation, bounded cold-swarm metadata timeouts with leak-free failover, orphaned dead-PID temp-cache sweeping on startup, clean exit cleanup, and a `Beta` status badge in Settings.
 
 ### Documentation
 - Overhauled root `README.md` with real cross-platform screenshots (`docs/screenshots/`), 5-edition matrix, architecture overview, and non-technical install guides for all platforms; added `CONTRIBUTING.md`.
