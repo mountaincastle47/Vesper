@@ -103,7 +103,7 @@ html.playing-video #root {
   left: 0;
   right: 0;
   height: 76px;
-  padding: 0 56px;
+  padding: 0 36px;
   display: flex;
   align-items: center;
   background: linear-gradient(180deg, rgba(14, 12, 10, 0.88) 0%, rgba(14, 12, 10, 0.45) 68%, rgba(14, 12, 10, 0) 100%);
@@ -118,7 +118,7 @@ body.oled-mode .top-bar {
   font-family: var(--font-serif);
   font-size: 28px;
   color: var(--text);
-  margin-right: 34px;
+  margin-right: 22px;
   letter-spacing: -0.02em;
   flex-shrink: 0;
 }
@@ -133,8 +133,8 @@ body.oled-mode .top-bar {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 8px 16px;
-  margin-right: 8px;
+  padding: 8px 12px;
+  margin-right: 4px;
   border-radius: 999px;
   border: 1px solid transparent;
   background: transparent;
@@ -1813,13 +1813,13 @@ select:focus,
   padding: 0 64px;
 }
 .top-bar-brand {
-  font-size: 36px;
-  margin-right: 40px;
+  font-size: 32px;
+  margin-right: 24px;
 }
 .top-bar-tab {
-  font-size: 20px;
-  padding: 11px 22px;
-  margin-right: 10px;
+  font-size: 18px;
+  padding: 10px 15px;
+  margin-right: 4px;
 }
 .top-bar-icon-btn {
   width: 50px;

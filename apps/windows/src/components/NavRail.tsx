@@ -56,7 +56,7 @@ export const NavRail: React.FC<Props> = ({
   return (
     <aside className={`nav-rail ${autoHide ? "auto-hide" : ""}`}>
       <div className="nav-logo" title="Vesper for Windows">
-        A
+        V
       </div>
       {items.map((it) => (
         <button
