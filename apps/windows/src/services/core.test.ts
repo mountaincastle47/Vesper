@@ -10,7 +10,12 @@ import {
   getVolumeTier,
   volumeFillPercent,
 } from "./volume";
-import { findLowerQualityFallback, rankStreams } from "./streamsResolver";
+import {
+  computeEpisodeAccuracy,
+  computeTitleAccuracy,
+  findLowerQualityFallback,
+  rankStreams,
+} from "./streamsResolver";
 import {
   autoOutroWindowMs,
   createSkipPromptState,
@@ -1002,5 +1007,12 @@ describe("UI Scale", () => {
       videoId: "tt5875444:4:1",
     });
     expect(cands.map((c) => c.id)).toEqual(["en1", "en2"]);
+  });
+
+  it("delegates episode and title accuracy to @vesper/core/ranking", () => {
+    expect(computeEpisodeAccuracy("Slow.Horses.S04E01.2160p", "tt5875444:4:1")).toBe(2);
+    expect(computeEpisodeAccuracy("Slow.Horses.S03E01.2160p", "tt5875444:4:1")).toBe(0);
+    expect(computeTitleAccuracy("Slow.Horses.S04E01.2160p", "Slow Horses")).toBe(2);
+    expect(computeTitleAccuracy("Completely.Different.Show.S04E01", "Slow Horses")).toBe(0);
   });
 });

@@ -686,8 +686,13 @@ pub async fn mpv_load(
         if let Some(h) = headers {
             if !h.is_empty() {
                 let _ = eng.set_property("http-header-fields", &h.join(","));
+            } else {
+                let _ = eng.set_property("http-header-fields", "");
             }
+        } else {
+            let _ = eng.set_property("http-header-fields", "");
         }
+        let _ = eng.set_property("sub-delay", "0");
         if let Some(s) = start_secs {
             if s > 1.0 {
                 let _ = eng.set_property("start", &format!("+{:.2}", s));

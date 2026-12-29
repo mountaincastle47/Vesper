@@ -669,7 +669,8 @@ export const PlayerOverlay: React.FC<Props> = ({
         e.preventDefault();
         mpvApi.command(["seek", String(activeSkip.endMs / 1000), "absolute"]);
       } else if (e.code === "Escape" || e.key === "Escape") {
-        if (drawer !== "none") setDrawer("none");
+        if (speedMenuOpen) setSpeedMenuOpen(false);
+        else if (drawer !== "none") setDrawer("none");
         else if (showActiveSkipPill || Boolean(!activeSkip && notifySkipText) || showNextEpPill) {
           handleDismissSkipPrompt();
         } else if (isFullscreen) onToggleFullscreen();
@@ -679,7 +680,7 @@ export const PlayerOverlay: React.FC<Props> = ({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [drawer, isFullscreen, volume, muted, subPos, streams.length, activeSkip, showActiveSkipPill, notifySkipText, showNextEpPill, onToggleFullscreen]);
+  }, [drawer, speedMenuOpen, isFullscreen, volume, muted, subPos, streams.length, activeSkip, showActiveSkipPill, notifySkipText, showNextEpPill, onToggleFullscreen]);
 
   const etaStr = useMemo(() => {
     if (!duration || duration <= timePos) return "";
@@ -1177,9 +1178,28 @@ export const PlayerOverlay: React.FC<Props> = ({
                             setAddonSubError("");
                             setSubPickerBusy(true);
                             try {
-                              const fpsStr = await mpvApi.getProperty("container-fps");
+                              const fpsStr = await Promise.race([
+                                mpvApi.getProperty("container-fps").catch(() => null),
+                                new Promise<null>((res) => window.setTimeout(() => res(null), 250)),
+                              ]);
                               const videoFps = fpsStr ? parseFloat(fpsStr) : undefined;
-                              const refSub = addonSubtitles.find((s) => s.matchType?.toLowerCase() === "h");
+                              const refSub =
+                                pickBestReferenceSubtitle(addonSubtitles, sub.url, {
+                                  releaseText: streamReleaseText,
+                                  videoId,
+                                  videoFps: Number.isFinite(videoFps) ? videoFps : undefined,
+                                }) ||
+                                pickConsensusReferenceCandidates(
+                                  addonSubtitles,
+                                  sub.url,
+                                  originalLang ?? undefined,
+                                  {
+                                    releaseText: streamReleaseText,
+                                    videoId,
+                                    videoFps: Number.isFinite(videoFps) ? videoFps : undefined,
+                                  },
+                                  1
+                                )[0];
                               const verified = await desktopApi.fetchAndVerifySubtitle(
                                 sub.url,
                                 duration > 0 ? duration : undefined,
@@ -1194,6 +1214,7 @@ export const PlayerOverlay: React.FC<Props> = ({
                               }
                               await mpvApi.setProperty("sub-delay", "0");
                               setSubDelay(0);
+                              await mpvApi.command(["script-message", "user-sub-override", "external"]).catch(() => {});
                               await mpvApi.command([
                                 "sub-add",
                                 verified.path,

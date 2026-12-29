@@ -144,7 +144,7 @@ fun initAlderNetworkAndCache(context: Context) {
     System.setProperty("http.maxConnections", "16")
     runCatching { HttpResponseCache.install(File(context.cacheDir, "http"), 250L * 1024 * 1024) }
     Http.saved = File(context.cacheDir, "answers")
-    Http.userAgent = "Alder/${Updates.mine(context)} (Android ${Build.VERSION.RELEASE}; ${Build.MODEL})"
+    Http.userAgent = "Vesper/${Updates.mine(context)} (Android ${Build.VERSION.RELEASE}; ${Build.MODEL})"
 }
 
 fun applyAppLocaleContext(newBase: Context): Context {

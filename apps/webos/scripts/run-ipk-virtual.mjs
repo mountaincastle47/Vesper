@@ -88,6 +88,10 @@ if (appInfo.id !== expectedAppId) {
 if (svcJson.id !== expectedSvcId) {
   throw new Error(`Expected services.json id=${expectedSvcId}, got ${svcJson.id}`);
 }
+const extractedSvcMain = fs.readFileSync(path.join(svcDir, svcPkg.main), "utf8");
+if (!extractedSvcMain.includes(`new Service("${expectedSvcId}")`)) {
+  throw new Error(`Expected service.js to register Service("${expectedSvcId}")`);
+}
 auditBundle(path.join(appDir, "assets", "vesper.js"), noP2p);
 
 function readPngSize(filePath) {

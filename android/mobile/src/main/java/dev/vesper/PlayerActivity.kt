@@ -420,8 +420,12 @@ class PlayerActivity : AppCompatActivity() {
         }
         speechVadProcessor = vad
 
-        val syncPrefs = getSharedPreferences("alder_sub_sync_cache", MODE_PRIVATE)
-        LiveSubtitleAutoSyncer.importCacheJson(syncPrefs.getString("v2", null))
+        val syncPrefs = getSharedPreferences("vesper_sub_sync_cache", MODE_PRIVATE)
+        val cachedSync = syncPrefs.getString("v2", null)
+            ?: getSharedPreferences("alder_sub_sync_cache", MODE_PRIVATE).getString("v2", null)?.also { legacy ->
+                syncPrefs.edit().putString("v2", legacy).apply()
+            }
+        LiveSubtitleAutoSyncer.importCacheJson(cachedSync)
         LiveSubtitleAutoSyncer.onCacheChanged = { json ->
             syncPrefs.edit().putString("v2", json).apply()
         }
@@ -2029,7 +2033,7 @@ class PlayerActivity : AppCompatActivity() {
                                     val conn = java.net.URL(u).openConnection() as java.net.HttpURLConnection
                                     conn.connectTimeout = 5_000
                                     conn.readTimeout = 6_000
-                                    conn.setRequestProperty("User-Agent", "Alder/1.0")
+                                    conn.setRequestProperty("User-Agent", "Vesper/1.0")
                                     return conn.inputStream.use { it.readBytes() }.also { conn.disconnect() }
                                 }
                                 val bytes = if (rawUrl != sub.url) runCatching { dl(rawUrl) }.getOrElse { dl(sub.url) } else dl(sub.url)

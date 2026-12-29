@@ -943,7 +943,7 @@ local function stop_vad()
         state.vad_timer = nil
     end
     if state.vad_active then
-        mp.command("no-osd af remove @aldervad")
+        mp.command("no-osd af remove @vespervad")
         state.vad_active = false
     end
     state.vad_samples = {}
@@ -1019,7 +1019,7 @@ local function start_vad_fallback()
     state.vad_active = true
     state.vad_samples = {}
     state.vad_last_cand = nil
-    mp.command("no-osd af add @aldervad:lavfi=[astats=metadata=1:reset=1]")
+    mp.command("no-osd af add @vespervad:lavfi=[astats=metadata=1:reset=1]")
     set_status("Auto-Sync: listening to audio speech…")
     log_info("Started Audio-VAD fallback sync (%d external cues)", #state.ext_cues)
 
@@ -1044,7 +1044,7 @@ local function start_vad_fallback()
             end
         end
 
-        local meta = mp.get_property_native("af-metadata/aldervad")
+        local meta = mp.get_property_native("af-metadata/vespervad")
         local ch_count = mp.get_property_number("audio-params/channel-count", 2) or 2
         local ch1, ch2, ch3 = nil, nil, nil
         local rms = nil
@@ -1538,15 +1538,14 @@ mp.register_script_message("resync", function()
         end
     end
     if active and not active.external then
-        -- One-shot manual Audio-VAD sync preserved for embedded subtitles (stops immediately after lock)
         state.user_overrode = false
         state.vad_locked = false
         state.cached_lock = false
-        state.vad_oneshot = true
-        state.applied_delay = nil
+        state.vad_oneshot = false
+        state.applied_delay = 0.0
         state.ext_cues = {}
         set_sub_delay_internal(0.0)
-        set_status("Auto-Sync: manual one-shot on embedded track…")
+        set_status("Embedded subtitle (in sync with video; use +/- to adjust)")
         return
     end
     state.vad_oneshot = false

@@ -1,10 +1,10 @@
-# Alder for LG webOS
+# Vesper for LG webOS
 
-A calm, remote-friendly **Stremio client for LG webOS TVs and CineBeam projectors**, built to match the Alder experience on Windows, Android Mobile, and Android TV.
+A calm, remote-friendly **Stremio client for LG webOS TVs and CineBeam projectors**, built to match the Vesper experience on Windows, Android Mobile, and Android TV.
 
 Targeted and tuned for **LG CineBeam Q (`HU710PB-GL`, software `03.00.30` / webOS 6.0 / Chromium 79)** and compatible with LG webOS 5 through webOS 24.
 
-> ☕ Enjoying Alder? [Support the project on Buy Me a Coffee](https://buymeacoffee.com/fdjs3tizpw)
+> ☕ Enjoying Vesper? [Support the project on Buy Me a Coffee](https://buymeacoffee.com/fdjs3tizpw)
 
 ---
 
@@ -14,8 +14,8 @@ Both editions are built from this single repository and can be installed **side-
 
 | Edition | IPK Artifact | App / Service ID | Behavior |
 |---|---|---|---|
-| **Alder (Standard)** | `com.mountaincastle47.alder_<version>_all.ipk` | `com.mountaincastle47.alder` | Includes P2P toggle (off by default) & optional external streaming server URL |
-| **Alder Direct (`--no-p2p`)** | `com.mountaincastle47.alderdirect_<version>_all.ipk` | `com.mountaincastle47.alderdirect` | **Zero-P2P build** — all P2P/torrent/streaming-server code is stripped at build time and audited in CI. Unconditionally rejects `infoHash`, `magnet:`, `udp://`, `bittorrent://`, and non-HTTP(S) URLs. |
+| **Vesper (Standard)** | `com.mountaincastle47.vesper_<version>_all.ipk` | `com.mountaincastle47.vesper` | Includes P2P toggle (off by default) & optional external streaming server URL |
+| **Vesper Direct (`--no-p2p`)** | `com.mountaincastle47.vesperdirect_<version>_all.ipk` | `com.mountaincastle47.vesperdirect` | **Zero-P2P build** — all P2P/torrent/streaming-server code is stripped at build time and audited in CI. Unconditionally rejects `infoHash`, `magnet:`, `udp://`, `bittorrent://`, and non-HTTP(S) URLs. |
 
 *(Previously maintained separately as `mountaincastle47/Alder-webOS-NoP2P`, now consolidated here.)*
 
@@ -26,7 +26,7 @@ Both editions are built from this single repository and can be installed **side-
 - **Complete Korean (`한국어`) & English UI:** Instant `한국어 / English` switcher on both the Profile Picker and Settings. 100% localized screens, menus, genres, language names, codec warnings, toasts, and player overlay — plus auto-defaulting `#1 한국어` subtitles when creating a profile in Korean mode.
 - **Tactile P2P Streaming Toggle Button:** Clearly shows **`P2P OFF · Direct Only`** / **`P2P 꺼짐 · 직접 스트림만`** when off and **`P2P ON · Torrent Enabled`** / **`P2P 켜짐 · 토렌트 허용`** when on, right inside both **Settings** and the **Sources** modal.
 - **Full Stremio Account & Multi-Profile Support:** Sign in with password, QR link code, or authKey. Up to 5 profiles with PIN lock (includes pure-JS SHA-256 fallback for `file://` origins in Chromium 79), profile renaming, and addon sharing.
-- **CORS-Free Bundled Luna Service:** Ships with `com.mountaincastle47.alder.service` (strict Node.js v10/v12 CommonJS) invoked directly via native `PalmServiceBridge` / `WebOSServiceBridge` (no `webOSTV.js` required) to fetch Stremio addons, metadata, and subtitles without browser CORS restrictions, with automatic redirect handling and gzip/deflate decompression.
+- **CORS-Free Bundled Luna Service:** Ships with `com.mountaincastle47.vesper.service` (strict Node.js v10/v12 CommonJS) invoked directly via native `PalmServiceBridge` / `WebOSServiceBridge` (no `webOSTV.js` required) to fetch Stremio addons, metadata, and subtitles without browser CORS restrictions, with automatic redirect handling and gzip/deflate decompression.
 - **webOS / CineBeam Q Codec-Safe Stream Ranking:** Prioritizes cached Debrid HTTPS streams with **H.264/HEVC + AAC/AC-3/E-AC-3 + HDR10**, and penalizes **DTS / DTS-HD MA / TrueHD / Dolby Vision-only** files that fail or play silently on the HU710PB hardware decoder. P2P/torrent streams are disabled by default on webOS.
 - **Smart Subtitles & Priority Ordering:**
   - Preferred multi-language `#1 / #2 / #3` priority selector with automatic OpenSubtitles v3 supplement (`opensubtitles-v3.strem.io`).
@@ -55,7 +55,7 @@ Both editions are built from this single repository and can be installed **side-
 
 ## Sideloading on LG CineBeam / webOS TV
 
-1. Download **`com.mountaincastle47.alder_<version>_all.ipk`** from the [Releases](https://github.com/mountaincastle47/Alder-webOS/releases/latest) page.
+1. Download **`com.mountaincastle47.vesper_<version>_all.ipk`** (or `com.mountaincastle47.vesperdirect_<version>_all.ipk`) from the [Releases](https://github.com/mountaincastle47/Vesper/releases/latest) page.
 2. Create a free account at [developer.lge.com](https://developer.lge.com/).
 3. On your LG CineBeam/TV, install **Developer Mode** from the LG Content Store, sign in, and turn **Dev Mode Status** and **Key Server** **ON**. Note the **IP Address** and **Passphrase**.
 4. **Option A — GUI (recommended):** Install [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop/releases), add your projector, and install the `.ipk`.
@@ -64,7 +64,7 @@ Both editions are built from this single repository and can be installed **side-
    npm install -g @webos-tools/cli
    ares-setup-device -a cinebeam -i "<TV_IP_ADDRESS>" -p 9922 -u prisoner
    ares-get-key -d cinebeam
-   ares-install -d cinebeam com.mountaincastle47.alder_<version>_all.ipk
+   ares-install -d cinebeam com.mountaincastle47.vesper_<version>_all.ipk
    ```
 
 ---
@@ -74,8 +74,8 @@ Both editions are built from this single repository and can be installed **side-
 ```bash
 npm install
 npm test                  # Runs unit tests for BOTH standard and --no-p2p flavors
-npm run package:ipk       # Builds Standard (.ipk) -> release/com.mountaincastle47.alder_<version>_all.ipk
-npm run package:ipk:nop2p # Builds Zero-P2P (.ipk) -> release/com.mountaincastle47.alderdirect_<version>_all.ipk
+npm run package:ipk       # Builds Standard (.ipk) -> release/com.mountaincastle47.vesper_<version>_all.ipk
+npm run package:ipk:nop2p # Builds Zero-P2P (.ipk) -> release/com.mountaincastle47.vesperdirect_<version>_all.ipk
 npm run package:ipk:all   # Builds & audits BOTH .ipk artifacts
 npm run test:ipk          # Unpacks & virtually runs Standard .ipk with PalmServiceBridge + test MP4
 npm run test:ipk:nop2p    # Unpacks & virtually runs Zero-P2P .ipk + audits extracted bundle
@@ -85,11 +85,9 @@ The packaged `.ipk` files are output to `release/`.
 
 ---
 
-## Sibling Alder Projects
+## Vesper Unified Monorepo
 
-- [Alder for Windows](https://github.com/mountaincastle47/alder-windows)
-- [Alder Mobile (Android)](https://github.com/mountaincastle47/Alder-Mobile)
-- [Alder TV (Android TV)](https://github.com/mountaincastle47/Alder)
+All 5 Vesper editions (Windows, LG webOS Standard, LG webOS Direct Zero-P2P, Android TV, and Android Mobile) live in [mountaincastle47/Vesper](https://github.com/mountaincastle47/Vesper).
 
 ## Credits
 

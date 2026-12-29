@@ -7,7 +7,7 @@ fn shared_client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
-            .user_agent("AlderWindows/1.0")
+            .user_agent("VesperWindows/1.0")
             .pool_max_idle_per_host(12)
             .pool_idle_timeout(Duration::from_secs(90))
             .tcp_nodelay(true)

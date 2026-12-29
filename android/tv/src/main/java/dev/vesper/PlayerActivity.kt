@@ -526,8 +526,12 @@ class PlayerActivity : Screen() {
         decodeAudio = Settings.decodeAudio(this)
         speed = if (isTrailer || isLiveType(type)) 1f else Settings.titleChoice(this, metaId)?.speed?.takeIf { it in SPEEDS } ?: 1f // kept per title, like audio and subtitles
         dialogueProcessor.enabled = Settings.clearDialogue(this)
-        val syncPrefs = getSharedPreferences("alder_sub_sync_cache", MODE_PRIVATE)
-        LiveSubtitleAutoSyncer.importCacheJson(syncPrefs.getString("v2", null))
+        val syncPrefs = getSharedPreferences("vesper_sub_sync_cache", MODE_PRIVATE)
+        val cachedSync = syncPrefs.getString("v2", null)
+            ?: getSharedPreferences("alder_sub_sync_cache", MODE_PRIVATE).getString("v2", null)?.also { legacy ->
+                syncPrefs.edit().putString("v2", legacy).apply()
+            }
+        LiveSubtitleAutoSyncer.importCacheJson(cachedSync)
         LiveSubtitleAutoSyncer.onCacheChanged = { json ->
             syncPrefs.edit().putString("v2", json).apply()
         }

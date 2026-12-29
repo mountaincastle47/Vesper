@@ -33,6 +33,7 @@ class SettingsActivity : Screen() {
     private val on get() = getString(R.string.state_on)
     private val off get() = getString(R.string.state_off)
     private fun onOff() = listOf(true to on, false to off)
+    private fun offOn() = listOf(false to off, true to on)
 
     private val streaming by lazy { listOf(
         Choice("alwaysList", getString(R.string.play_press), getString(R.string.play_press_hint),
@@ -49,7 +50,7 @@ class SettingsActivity : Screen() {
         Choice("release", getString(R.string.release_type), getString(R.string.release_type_hint),
             listOf("" to getString(R.string.no_preference), "remux" to getString(R.string.release_remux),
                 "encode" to getString(R.string.release_encode), "web" to getString(R.string.release_web)), true),
-        Choice("disableP2P", getString(R.string.disable_p2p), getString(R.string.disable_p2p_hint), onOff()),
+        Choice("disableP2P", getString(R.string.disable_p2p), getString(R.string.disable_p2p_hint), offOn()),
         Choice("streamSortOrder", getString(R.string.stream_sort_order), getString(R.string.stream_sort_order_hint),
             listOf(
                 "quality_size" to getString(R.string.sort_quality_size),
@@ -71,14 +72,14 @@ class SettingsActivity : Screen() {
         Choice("clearDialogue", getString(R.string.clear_dialogue), getString(R.string.clear_dialogue_setting_hint),
             listOf(false to off, true to on)),
         Choice("autoSkipBinge", getString(R.string.auto_skip_binge), getString(R.string.auto_skip_binge_hint), onOff()),
-        Choice("autoSkipIntro", getString(R.string.auto_skip_intro), getString(R.string.auto_skip_intro_hint), onOff()),
+        Choice("autoSkipIntro", getString(R.string.auto_skip_intro), getString(R.string.auto_skip_intro_hint), offOn()),
         Choice("autoSkipMode", getString(R.string.auto_skip_mode), getString(R.string.auto_skip_mode_hint),
             listOf(
                 "verified_only" to getString(R.string.auto_skip_verified),
                 "verified_and_auto" to getString(R.string.auto_skip_verified_and_auto),
             )),
         Choice("autoSkipOutroBinge", getString(R.string.auto_skip_outro_binge), getString(R.string.auto_skip_outro_binge_hint), onOff()),
-        Choice("autoSkipOutro", getString(R.string.auto_skip_outro), getString(R.string.auto_skip_outro_hint), onOff()),
+        Choice("autoSkipOutro", getString(R.string.auto_skip_outro), getString(R.string.auto_skip_outro_hint), offOn()),
         Choice("autoSkipOutroMode", getString(R.string.auto_skip_outro_mode), getString(R.string.auto_skip_outro_mode_hint),
             listOf(
                 "verified_only" to getString(R.string.auto_skip_verified),
@@ -100,8 +101,8 @@ class SettingsActivity : Screen() {
                 160 to getString(R.string.size_extra_large), 80 to getString(R.string.size_small))),
         Choice("subPos", getString(R.string.subtitle_position), getString(R.string.subtitle_position_hint),
             listOf(
-                4 to "${getString(R.string.sub_pos_bottom)} (4%)",
                 12 to "${getString(R.string.sub_pos_default)} (12%)",
+                4 to "${getString(R.string.sub_pos_bottom)} (4%)",
                 22 to "${getString(R.string.sub_pos_raised)} (22%)",
                 45 to "${getString(R.string.sub_pos_middle)} (45%)",
                 78 to "${getString(R.string.sub_pos_top)} (78%)",
@@ -438,7 +439,7 @@ class SettingsActivity : Screen() {
                     listOf(false to off, true to on), perProfile = true))
                 choiceRow(Choice("blurThumbnails", getString(R.string.blur_thumbnails), getString(R.string.blur_thumbnails_hint),
                     listOf(false to off, true to on), perProfile = true))
-                choiceRow(Choice("oledMode", getString(R.string.oled_mode), getString(R.string.oled_mode_hint), onOff()))
+                choiceRow(Choice("oledMode", getString(R.string.oled_mode), getString(R.string.oled_mode_hint), offOn()))
                 choiceRow(Choice("ratings", getString(R.string.ratings_source), getString(R.string.ratings_source_hint),
                     listOf("imdb" to "IMDb", "letterboxd" to LETTERBOXD, "both" to getString(R.string.ratings_both), "off" to off)))
                 choiceRow(Choice("posterRatings", "Poster Ratings Bar (RPDB)",
@@ -643,7 +644,16 @@ class SettingsActivity : Screen() {
             is String -> putString(key(c), value)
             else -> putInt(key(c), value as Int)
         }
-    }.apply().also { if (c.key == "uiScale") { reopenGroup = selectedGroup; main.post { recreate() } } } // the new size shows at once
+    }.apply().also {
+        when (c.key) {
+            "uiScale" -> { reopenGroup = selectedGroup; main.post { recreate() } } // the new size shows at once
+            "oledMode" -> {
+                Settings.setOledMode(this, value as Boolean)
+                reopenGroup = selectedGroup
+                main.post { recreate() }
+            }
+        }
+    }
     private fun choice(key: String) = (streaming + pictureAndSound).first { it.key == key }
 
     private fun choiceRow(c: Choice) {

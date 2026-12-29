@@ -53,12 +53,12 @@ object Crashes {
     /** Posts the saved crash to the crash worker (crash-worker/), which files it as a GitHub issue. Blocks. */
     fun send(c: Context) {
         val report = last(c) ?: return
-        Http.post(ENDPOINT, report, timeoutMs = 15_000, headers = mapOf("X-Alder" to "1"))
+        Http.post(ENDPOINT, report, timeoutMs = 15_000, headers = mapOf("X-Vesper" to "1"))
         c.getSharedPreferences("app", Context.MODE_PRIVATE).edit().putLong("crashSent", lastTime(c)).apply()
     }
 
-    // The crash worker (crash-worker/README.md). Empty hides Send report.
-    private const val ENDPOINT = "https://alder-crash.alder-tv.workers.dev/"
+    // Empty disables crash reporting until a dedicated Vesper crash endpoint is configured.
+    private const val ENDPOINT = ""
 
     /** Version, build, Android and device: enough to repeat a report, and nothing about the viewer. */
     fun describe(c: Context): String {

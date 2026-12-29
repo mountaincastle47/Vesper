@@ -617,7 +617,13 @@ export const SettingsPage: React.FC<Props> = ({
             <TvSwitch
               lang={lang}
               checked={s.posterRatings !== false && s.ratingsDisplay !== "off"}
-              onToggle={() => onUpdateSettings({ posterRatings: !(s.posterRatings !== false) })}
+              onToggle={() => {
+                if (s.ratingsDisplay === "off") {
+                  onUpdateSettings({ ratingsDisplay: "imdb", posterRatings: true });
+                } else {
+                  onUpdateSettings({ posterRatings: !(s.posterRatings !== false) });
+                }
+              }}
             />
           </div>
 

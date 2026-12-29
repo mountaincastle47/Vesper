@@ -1072,42 +1072,77 @@ pub fn validate_target_script(text: &str, lang: Option<&str>) -> Result<(), Stri
     let Some(raw) = lang else { return Ok(()) };
     let code = raw.trim().to_ascii_lowercase();
     let base = code.split(['-', '_']).next().unwrap_or("");
-    let total_letters = text.chars().filter(|c| c.is_alphabetic()).count();
-    if total_letters < 50 {
-        return Ok(());
-    }
-    let check = |label: &str, pred: fn(char) -> bool| -> Result<(), String> {
-        let count = text.chars().filter(|&c| pred(c)).count();
-        if count < 5 {
-            return Err(format!(
-                "Subtitle text does not appear to be {label} (only {count} matching characters)"
-            ));
-        }
-        Ok(())
-    };
-    match base {
-        "ko" | "kor" | "korean" => check("Korean", |c| {
-            ('\u{AC00}'..='\u{D7A3}').contains(&c) || ('\u{3131}'..='\u{318E}').contains(&c)
-        }),
-        "ja" | "jpn" | "japanese" => check("Japanese", |c| {
+    let pred: fn(char) -> bool = match base {
+        "ko" | "kor" | "korean" => |c| {
+            ('\u{AC00}'..='\u{D7AF}').contains(&c)
+                || ('\u{1100}'..='\u{11FF}').contains(&c)
+                || ('\u{3130}'..='\u{318E}').contains(&c)
+        },
+        "ja" | "jpn" | "japanese" => |c| {
             ('\u{3040}'..='\u{30FF}').contains(&c) || ('\u{4E00}'..='\u{9FFF}').contains(&c)
-        }),
+        },
         "zh" | "zho" | "chi" | "chinese" | "chs" | "cht" | "zht" | "zhe" | "zhc" => {
-            check("Chinese", |c| ('\u{4E00}'..='\u{9FFF}').contains(&c))
+            |c| ('\u{4E00}'..='\u{9FFF}').contains(&c) || ('\u{3400}'..='\u{4DBF}').contains(&c)
         }
         "ru" | "rus" | "russian" | "uk" | "ukr" | "bg" | "bul" => {
-            check("Cyrillic", |c| ('\u{0400}'..='\u{04FF}').contains(&c))
+            |c| ('\u{0400}'..='\u{04FF}').contains(&c)
         }
         "ar" | "ara" | "arabic" | "fa" | "per" | "fas" => {
-            check("Arabic", |c| ('\u{0600}'..='\u{06FF}').contains(&c))
+            |c| ('\u{0600}'..='\u{06FF}').contains(&c)
         }
-        "th" | "tha" | "thai" => check("Thai", |c| ('\u{0E00}'..='\u{0E7F}').contains(&c)),
-        "he" | "heb" | "hebrew" => check("Hebrew", |c| ('\u{0590}'..='\u{05FF}').contains(&c)),
-        "el" | "gre" | "ell" | "greek" => {
-            check("Greek", |c| ('\u{0370}'..='\u{03FF}').contains(&c))
+        "th" | "tha" | "thai" => |c| ('\u{0E00}'..='\u{0E7F}').contains(&c),
+        "he" | "heb" | "hebrew" => |c| ('\u{0590}'..='\u{05FF}').contains(&c),
+        "el" | "gre" | "ell" | "greek" => |c| ('\u{0370}'..='\u{03FF}').contains(&c),
+        _ => return Ok(()),
+    };
+
+    // Strip SRT/VTT timestamps, HTML tags, ASS {...} tags, and numeric cue lines
+    let mut cleaned = String::with_capacity(text.len().min(4096));
+    let mut in_html = false;
+    let mut in_ass = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.chars().all(|c| c.is_ascii_digit()) || t.contains("-->") {
+            continue;
         }
-        _ => Ok(()),
+        for ch in t.chars() {
+            match ch {
+                '<' => in_html = true,
+                '>' if in_html => in_html = false,
+                '{' if !in_html => in_ass = true,
+                '}' if in_ass => in_ass = false,
+                _ if !in_html && !in_ass => cleaned.push(ch),
+                _ => {}
+            }
+            if cleaned.len() >= 4000 {
+                break;
+            }
+        }
+        cleaned.push(' ');
+        if cleaned.len() >= 4000 {
+            break;
+        }
     }
+
+    let mut target_count = 0usize;
+    let mut total_letters = 0usize;
+    for ch in cleaned.chars().take(4000) {
+        if pred(ch) {
+            target_count += 1;
+            total_letters += 1;
+        } else if ch.is_ascii_alphabetic() {
+            total_letters += 1;
+        }
+    }
+    if total_letters < 12 {
+        return Ok(());
+    }
+    if target_count * 5 < total_letters {
+        return Err(format!(
+            "Subtitle text does not appear to be {base} ({target_count}/{total_letters} matching letters)"
+        ));
+    }
+    Ok(())
 }
 
 pub fn verify_and_resync_subtitle_bytes_lang(
@@ -1525,5 +1560,14 @@ Hello<br>World &amp; Friends!
 
         let (_, s_off, _) = auto_sync_srt_against_reference(&tgt_small, &ref_srt).expect("small +150ms sync");
         assert!((s_off - 150).abs() <= 20, "small offset={s_off}");
+    }
+
+    #[test]
+    fn validate_target_script_enforces_20_percent_ratio() {
+        let english_with_stray_ko = "1\n00:00:01,000 --> 00:00:03,000\nThis is completely English dialogue with a tiny credit 안녕하세요감사.\n";
+        assert!(validate_target_script(english_with_stray_ko, Some("ko")).is_err());
+
+        let korean_real = "1\n00:00:01,000 --> 00:00:03,000\n안녕하세요 반갑습니다 오늘 날씨가 정말 좋네요.\n";
+        assert!(validate_target_script(korean_real, Some("ko")).is_ok());
     }
 }

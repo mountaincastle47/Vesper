@@ -3,19 +3,21 @@ setlocal
 cd /d "%~dp0"
 
 if not exist "libmpv-2.dll" (
-    echo [Alder] Fetching libmpv-2.dll and Anime4K shaders...
+    echo [Vesper] Fetching libmpv-2.dll and Anime4K shaders...
     powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\fetch-runtime.ps1"
     if errorlevel 1 exit /b 1
 )
 
-if not exist "node_modules" (
-    echo [Alder] Installing frontend dependencies...
-    call npm install
-    if errorlevel 1 exit /b 1
+if not exist "..\..\node_modules" (
+    if not exist "node_modules" (
+        echo [Vesper] Installing frontend dependencies...
+        call npm install
+        if errorlevel 1 exit /b 1
+    )
 )
 
-if not exist "src-tauri\target\release\alder-windows.exe" (
-    echo [Alder] Building Alder for Windows...
+if not exist "src-tauri\target\release\vesper.exe" (
+    echo [Vesper] Building Vesper for Windows...
     call npm run build
     if errorlevel 1 exit /b 1
     pushd src-tauri
@@ -28,4 +30,4 @@ if not exist "src-tauri\target\release\alder-windows.exe" (
 )
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\fetch-runtime.ps1" >nul
-start "" "%~dp0src-tauri\target\release\alder-windows.exe" %*
+start "" "%~dp0src-tauri\target\release\vesper.exe" %*

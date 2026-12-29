@@ -607,7 +607,7 @@ object SmartSubtitlePicker {
                 conn.connectTimeout = 1_800
                 conn.readTimeout = 1_800
                 conn.instanceFollowRedirects = true
-                conn.setRequestProperty("User-Agent", "Alder/1.0")
+                conn.setRequestProperty("User-Agent", "Vesper/1.0")
                 conn.setRequestProperty("Range", range)
                 headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
                 val code = conn.responseCode
@@ -1018,7 +1018,7 @@ object SmartSubtitlePicker {
                 conn.connectTimeout = 5_000
                 conn.readTimeout = 6_000
                 conn.instanceFollowRedirects = true
-                conn.setRequestProperty("User-Agent", "Alder/1.0")
+                conn.setRequestProperty("User-Agent", "Vesper/1.0")
                 if (conn.responseCode !in 200..299) {
                     conn.disconnect()
                     return@runCatching null

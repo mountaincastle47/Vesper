@@ -332,8 +332,8 @@ export const App: React.FC = () => {
                 guestItems.filter(
                   (m) =>
                     m._progress &&
-                    m._progress.duration > 0 &&
-                    m._progress.timeOffset / m._progress.duration < 0.92
+                    (m._progress.nextEpisodePending ||
+                      (m._progress.duration > 0 && m._progress.timeOffset / m._progress.duration < 0.9))
                 )
               )
             );

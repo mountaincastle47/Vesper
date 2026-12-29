@@ -958,7 +958,6 @@ body.oled-mode .browse-backdrop-shade {
   z-index: 110;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   padding: 11px 20px;
   border-radius: 999px;
   background: rgba(243, 244, 247, 0.95);
@@ -968,6 +967,9 @@ body.oled-mode .browse-backdrop-shade {
   border: none;
   cursor: pointer;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+.skip-pill > * + * {
+  margin-left: 8px;
 }
 .skip-pill:hover {
   background: #ffffff;
@@ -1088,13 +1090,15 @@ body.oled-mode .browse-backdrop-shade {
 .badge-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   padding: 3px 8px;
   border-radius: 6px;
   font-size: 11.5px;
   font-weight: 600;
   background: rgba(255, 255, 255, 0.09);
   border: 1px solid var(--border);
+}
+.badge-chip > * + * {
+  margin-left: 4px;
 }
 .badge-chip.rtx-on {
   background: rgba(118, 185, 0, 0.22);

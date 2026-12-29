@@ -78,7 +78,10 @@ try {
 
   const svcJs = fs
     .readFileSync(path.join(baseServiceDir, "service.js"), "utf8")
-    .replace(/"com\.mountaincastle47\.Vesper\.service"/g, `"${serviceId}"`);
+    .replace(/"com\.mountaincastle47\.vesper\.service"/gi, `"${serviceId}"`);
+  if (!svcJs.includes(`new Service("${serviceId}")`)) {
+    throw new Error(`Failed to rewrite service bus ID to ${serviceId} in staged service.js`);
+  }
   const stagedSvcJsPath = path.join(stagedServiceDir, "service.js");
   fs.writeFileSync(stagedSvcJsPath, svcJs, "utf8");
   execFileSync(process.execPath, ["--check", stagedSvcJsPath]);

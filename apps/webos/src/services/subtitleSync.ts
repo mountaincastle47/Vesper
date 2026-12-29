@@ -1,4 +1,5 @@
 import { CP949_TABLE } from "./cp949Table";
+export { validateTargetScript } from "@vesper/core/scriptValidation";
 
 const SYNC_CACHE_PREFIX = "vesper_sub_sync_v3_";
 
@@ -692,6 +693,7 @@ function speechF1ScoreSec(
   refMerged: Array<{ s: number; e: number }>,
   refTotal: number,
   refStarts: number[],
+  refEnds: number[],
   tgtScaled: Array<{ s: number; e: number }>,
   offsetSec: number
 ): { score: number; f1: number } {
@@ -718,18 +720,23 @@ function speechF1ScoreSec(
   let rIdx = 0;
   for (let k = 0; k < tgtScaled.length; k++) {
     const ts = tgtScaled[k].s;
+    const te = tgtScaled[k].e;
     const isTurn = k === 0 || ts - tgtScaled[k - 1].e >= 0.4;
     const w = isTurn ? 2.0 : 1.0;
     const s = ts + offsetSec;
+    const e = te + offsetSec;
     while (rIdx + 1 < refStarts.length && refStarts[rIdx + 1] < s) rIdx++;
-    let bestErr = Math.abs(s - refStarts[rIdx]);
+    let bestErrS = Math.abs(s - refStarts[rIdx]);
+    let bestErrE = Math.abs(e - refEnds[rIdx]);
     if (rIdx + 1 < refStarts.length) {
-      const nextErr = Math.abs(s - refStarts[rIdx + 1]);
-      if (nextErr < bestErr) bestErr = nextErr;
+      const nextErrS = Math.abs(s - refStarts[rIdx + 1]);
+      if (nextErrS < bestErrS) bestErrS = nextErrS;
+      const nextErrE = Math.abs(e - refEnds[rIdx + 1]);
+      if (nextErrE < bestErrE) bestErrE = nextErrE;
     }
-    if (bestErr < 0.45) startSum += w * (1 - bestErr / 0.45);
+    if (bestErrS < 0.45) startSum += w * (1 - bestErrS / 0.45);
     startW += w;
-    if (bestErr < 0.48) endSum += 1 - bestErr / 0.48;
+    if (bestErrE < 0.48) endSum += 1 - bestErrE / 0.48;
   }
   const startMatch = startW > 0 ? startSum / startW : 0;
   const endMatch = endSum / tgtScaled.length;
@@ -776,29 +783,6 @@ function refineOffsetWeightedMedianSec(
   return baseOffsetSec + filtered[filtered.length - 1].r;
 }
 
-export function validateTargetScript(text: string, lang?: string): boolean {
-  if (!lang) return true;
-  const base = lang.trim().toLowerCase().split(/[-_]/)[0];
-  let letters = 0;
-  for (let i = 0; i < text.length; i++) {
-    const code = text.charCodeAt(i);
-    if ((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a) || code >= 0xc0) letters++;
-  }
-  if (letters < 50) return true;
-  let re: RegExp | null = null;
-  if (base === "ko" || base === "kor" || base === "korean") re = /[\uAC00-\uD7A3\u3131-\u318E]/g;
-  else if (base === "ja" || base === "jpn" || base === "japanese") re = /[\u3040-\u30FF\u4E00-\u9FFF]/g;
-  else if (base === "zh" || base === "zho" || base === "chi" || base === "chinese" || base === "chs" || base === "cht") re = /[\u4E00-\u9FFF]/g;
-  else if (base === "ru" || base === "rus" || base === "uk" || base === "ukr" || base === "bg") re = /[\u0400-\u04FF]/g;
-  else if (base === "ar" || base === "ara" || base === "fa" || base === "per") re = /[\u0600-\u06FF]/g;
-  else if (base === "th" || base === "tha") re = /[\u0E00-\u0E7F]/g;
-  else if (base === "he" || base === "heb") re = /[\u0590-\u05FF]/g;
-  else if (base === "el" || base === "gre" || base === "ell") re = /[\u0370-\u03FF]/g;
-  if (!re) return true;
-  const matches = text.match(re);
-  return Boolean(matches && matches.length >= 5);
-}
-
 /**
  * 3-stage Multi-Anchor (start/mid/end) Vote Histogram + Speech-Onset-Weighted F1
  * + Weighted-Median Onset Residual Polish + PAL<->NTSC framerate detection (ALL cues, +-360s).
@@ -821,6 +805,7 @@ export function computeSubtitleOffset(
     return { offsetSec: 0, scale: 1, confidence: 0, applied: false, elapsedMs: 0 };
   }
   const rStarts = rList.map((c) => c.s);
+  const rEnds = rList.map((c) => c.e);
 
   const scales = [1.0, 25.0 / 23.976, 23.976 / 25.0, 25.0 / 24.0, 24.0 / 25.0];
   const binSec = 0.1;
@@ -907,7 +892,7 @@ export function computeSubtitleOffset(
       let locD = cand;
       for (let step = -3; step <= 3; step++) {
         const d = cand + step * 0.1;
-        const r = speechF1ScoreSec(rMerged, rTotal, rStarts, tScaled, d);
+        const r = speechF1ScoreSec(rMerged, rTotal, rStarts, rEnds, tScaled, d);
         if (r.score > locSc) {
           locSc = r.score;
           locF1 = r.f1;
@@ -927,7 +912,7 @@ export function computeSubtitleOffset(
         let locD = ce.d;
         for (let step = -3; step <= 3; step++) {
           const d = ce.d + step * 0.025;
-          const r = speechF1ScoreSec(rMerged, rTotal, rStarts, tScaled, d);
+          const r = speechF1ScoreSec(rMerged, rTotal, rStarts, rEnds, tScaled, d);
           if (r.score > locSc) {
             locSc = r.score;
             locF1 = r.f1;
@@ -944,7 +929,7 @@ export function computeSubtitleOffset(
     if (evals.length > 0) {
       const top = evals[0];
       const medD = refineOffsetWeightedMedianSec(rStarts, tScaled, top.d);
-      const medR = speechF1ScoreSec(rMerged, rTotal, rStarts, tScaled, medD);
+      const medR = speechF1ScoreSec(rMerged, rTotal, rStarts, rEnds, tScaled, medD);
       if (medR.score >= top.sc - 0.015) {
         top.d = medD;
         top.sc = Math.max(top.sc, medR.score);
@@ -953,7 +938,7 @@ export function computeSubtitleOffset(
       const polishBase = top.d;
       for (let step = -2; step <= 2; step++) {
         const d = polishBase + step * 0.01;
-        const r = speechF1ScoreSec(rMerged, rTotal, rStarts, tScaled, d);
+        const r = speechF1ScoreSec(rMerged, rTotal, rStarts, rEnds, tScaled, d);
         if (r.score > top.sc) {
           top.sc = r.score;
           top.f1 = r.f1;

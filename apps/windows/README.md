@@ -1,10 +1,10 @@
 <div align="center">
-  <h1>Alder for Windows</h1>
+  <h1>Vesper for Windows</h1>
   <p><b>Stremio for the living room &amp; desktop — built with native embedded libmpv, NVIDIA RTX VSR, Anime4K, and Stremio-Kai automation.</b></p>
 
   <p>
-    <a href="https://github.com/mountaincastle47/alder-windows/releases/latest">
-      <img src="https://img.shields.io/github/v/release/mountaincastle47/alder-windows?label=Download%20Installer&style=for-the-badge&color=44cc11" alt="Download Latest Release" />
+    <a href="https://github.com/mountaincastle47/Vesper/releases/latest">
+      <img src="https://img.shields.io/github/v/release/mountaincastle47/Vesper?label=Download%20Installer&style=for-the-badge&color=44cc11" alt="Download Latest Release" />
     </a>
     <img src="https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078d4?style=for-the-badge&logo=windows" alt="Windows x64" />
     <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge" alt="GPL-3.0 License" />
@@ -21,7 +21,7 @@
 
 ## Features
 
-Alder for Windows unifies the calm living-room UX of **Alder**, the native Windows desktop shell of **Stremio Community v5**, and the playback automation + **RTX VSR** pipeline of **Stremio-Kai**:
+Vesper for Windows unifies the calm living-room UX of **Alder**, the native Windows desktop shell of **Stremio Community v5**, and the playback automation + **RTX VSR** pipeline of **Stremio-Kai**:
 
 - **Press Play, It Plays (Auto-Resolver & Failover):** Ranks streams in plain words (*Best picture*, *Balanced*, *Fast start*), prioritizes direct/debrid sources over P2P, and automatically fails over at the exact timestamp if a stream errors or stalls for 12s.
 - **Up to 5 Profiles with PIN Lock:** Each profile has its own Stremio account (QR/code sign-in, email/password, or Guest mode), optional PIN protection, rename support, and optional addon sharing.
@@ -35,7 +35,7 @@ Alder for Windows unifies the calm living-room UX of **Alder**, the native Windo
 - **Rich Discovery & Metadata:**
   - Auto-rotating **Hero Banner** (Featured Catalogs, Anime Schedule, or **Off**).
   - **Discover** page with Films/Series, catalog, genre filters, and pagination.
-  - **Persistent Search & Library Filtering:** Global search preserves query/results with **All / Films / Series** filters, in-series episode search with active season/episode progress indicators, and **My Alder** library search.
+  - **Persistent Search & Library Filtering:** Global search preserves query/results with **All / Films / Series** filters, in-series episode search with active season/episode progress indicators, and **My Vesper** library search.
   - **Anime Daily Schedule** powered by AniList GraphQL.
   - Optional **TMDB** (cast photos, studios, networks, localized titles) & **MDBList** (Letterboxd, IMDb, Trakt, Rotten Tomatoes) integration with live API key verification—or hide all ratings completely.
 - **Native Windows Desktop Integration:**
@@ -46,9 +46,9 @@ Alder for Windows unifies the calm living-room UX of **Alder**, the native Windo
 
 ## Download & Install (Windows)
 
-1. Go to the **[Latest Release](https://github.com/mountaincastle47/alder-windows/releases/latest)**.
-2. Download **`Alder_<version>_x64-setup.exe`** (e.g., `Alder_1.0.13_x64-setup.exe`).
-3. Run the installer and launch **Alder** from your Start Menu or Desktop shortcut.
+1. Go to the **[Latest Release](https://github.com/mountaincastle47/Vesper/releases/latest)**.
+2. Download **`Vesper_<version>_x64-setup.exe`** (e.g., `Vesper_1.0.1_x64-setup.exe`).
+3. Run the installer and launch **Vesper** from your Start Menu or Desktop shortcut.
 4. Create your profile and sign in with your Stremio account (QR/code or email).
 
 *(Everything—including `libmpv-2.dll`, `portable_config/`, Lua scripts, and Anime4K shaders—is bundled inside the installer.)*
@@ -79,8 +79,8 @@ Alder for Windows unifies the calm living-room UX of **Alder**, the native Windo
 Requirements: **Node.js 20+**, **Rust (MSVC)**, **Visual Studio Build Tools**, and **7-Zip** (for `fetch-runtime.ps1`).
 
 ```powershell
-git clone https://github.com/mountaincastle47/alder-windows.git
-cd alder-windows
+git clone https://github.com/mountaincastle47/Vesper.git
+cd Vesper/apps/windows
 npm install
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\fetch-runtime.ps1
 npx tauri build --bundles nsis
@@ -92,7 +92,7 @@ Or simply run `run.bat` for a one-click local build & launch.
 
 ## Credits & Acknowledgements
 
-Alder for Windows is built by combining the ideas, code, and configurations of these four awesome open-source projects:
+Vesper for Windows is built by combining the ideas, code, and configurations of these four awesome open-source projects:
 
 - **[aradhyas8/Alder](https://github.com/aradhyas8/Alder)** — Original Alder UX, multi-profile PIN architecture, `StreamsResolver` auto-failover, `TimelineMarkers` (IntroDB), `DialogueAudioProcessor`, and `filmGlow` ambient art design.
 - **[Zaarrg/stremio-community-v5](https://github.com/Zaarrg/stremio-community-v5)** — Native Windows `libmpv` + transparent WebView2 shell architecture, Discord Rich Presence, system tray, PiP, and desktop lifecycle features.
@@ -105,6 +105,6 @@ Additional thanks to [bloc97/Anime4K](https://github.com/bloc97/Anime4K) and [sh
 
 ## Support
 
-If you enjoy Alder for Windows, you can support development here:
+If you enjoy Vesper for Windows, you can support development here:
 
 👉 **[https://buymeacoffee.com/fdjs3tizpw](https://buymeacoffee.com/fdjs3tizpw)**

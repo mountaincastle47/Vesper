@@ -787,8 +787,11 @@ fun SettingsScreen(
                     title = "Poster Ratings Bar (RPDB)",
                     subtitle = "Show IMDb, Metacritic, and Rotten Tomatoes badges on every poster",
                     checked = Settings.posterRatings(context) && ratingsPref != "off",
-                    onCheckedChange = {
-                        Settings.setPosterRatings(context, it)
+                    onCheckedChange = { enabled ->
+                        if (enabled && ratingsPref == "off") {
+                            prefs.edit().putString("ratings", "imdb").apply()
+                        }
+                        Settings.setPosterRatings(context, enabled)
                         refreshTick++
                     },
                 )

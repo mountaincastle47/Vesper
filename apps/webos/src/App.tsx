@@ -50,6 +50,7 @@ import {
   isNextEpisodePendingRaw,
   isSameLibraryTitle,
   normalizeLibraryTimeSec,
+  normalizeSubtitleLang,
   parseVideoId,
   pickAutoSubtitleGroup,
   pickBestReferenceSubtitle,
@@ -539,8 +540,8 @@ export const App: React.FC = () => {
                 guestItems.filter(
                   (m) =>
                     m._progress &&
-                    m._progress.duration > 0 &&
-                    m._progress.timeOffset / m._progress.duration < 0.92
+                    (m._progress.nextEpisodePending ||
+                      (m._progress.duration > 0 && m._progress.timeOffset / m._progress.duration < 0.9))
                 )
               )
             );
@@ -1272,10 +1273,7 @@ export const App: React.FC = () => {
               setSubAutoSyncStatus(hasLive ? t("player.syncing") : t("player.synced_hash"));
             }
           } else {
-            const attached = attachEmbeddedCueSync(rawCues, sub, cacheKey);
-            if (!activeSubAutoSyncedRef.current) {
-              setSubAutoSyncStatus(attached ? t("player.syncing") : t("player.sync_no_ref"));
-            }
+            void runAutoSyncAgainstRef(rawCues, sub, pool, curSess);
           }
         } else if (!preSynced) {
           setSubAutoSyncStatus("");
@@ -1285,7 +1283,7 @@ export const App: React.FC = () => {
         setSubAutoSyncStatus("");
       }
     },
-    [activeProfile, addonSubtitles, attachEmbeddedCueSync, buildSyncCacheKey, cleanupLiveSync, refreshEmbeddedTracks, showToast, t]
+    [activeProfile, addonSubtitles, attachEmbeddedCueSync, buildSyncCacheKey, cleanupLiveSync, refreshEmbeddedTracks, runAutoSyncAgainstRef, showToast, t]
   );
 
   const fetchSubtitlesForSession = useCallback(
@@ -1347,8 +1345,8 @@ export const App: React.FC = () => {
               const tr = vidEl.textTracks[i];
               if (tr.kind === "metadata" || tr.kind === "chapters") continue;
               if (/forced|signs|songs/i.test(tr.label || "")) continue;
-              const trLang = (tr.language || "").toLowerCase();
-              if (trLang && trLang.startsWith(prefCode.toLowerCase())) {
+              const trLang = tr.language || "";
+              if (trLang && normalizeSubtitleLang(trLang).code === normalizeSubtitleLang(prefCode).code) {
                 for (let j = 0; j < vidEl.textTracks.length; j++) {
                   vidEl.textTracks[j].mode = j === i ? "showing" : "disabled";
                 }

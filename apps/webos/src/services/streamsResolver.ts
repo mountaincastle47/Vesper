@@ -1,3 +1,4 @@
+import { episodeAccuracyForText, titleAccuracyForText } from "@vesper/core/ranking";
 import type { RankedStream, RawStream, StreamPreference, StreamSortOrder } from "./types";
 
 export const FAILOVER_MAX_TRIES = 3;
@@ -120,72 +121,11 @@ export function isSampleOrExtra(text: string, titleName?: string): boolean {
 }
 
 export function computeEpisodeAccuracy(text: string, targetVideoId?: string): number {
-  if (!targetVideoId) return 1;
-  const parts = targetVideoId.split(":");
-  if (parts.length < 3) return 1;
-  const targetS = parseInt(parts[parts.length - 2], 10);
-  const targetE = parseInt(parts[parts.length - 1], 10);
-  if (Number.isNaN(targetS) || Number.isNaN(targetE)) return 1;
-
-  const patterns = [
-    /s(\d{1,3})[\s._-]*e(\d{1,4})(?:\s*[-–~]\s*e?(\d{1,4}))?/gi,
-    /\b(\d{1,2})x(\d{1,4})(?:\s*[-–~]\s*(\d{1,4}))?\b/gi,
-    /season[\s._-]*(\d{1,3})[\s._-]+episode[\s._-]*(\d{1,4})/gi,
-  ];
-  const found: Array<{ s: number; e1: number; e2: number }> = [];
-  for (const re of patterns) {
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(text)) !== null) {
-      const s = parseInt(m[1], 10);
-      const e1 = parseInt(m[2], 10);
-      const e2 = m[3] ? parseInt(m[3], 10) : e1;
-      if (!Number.isNaN(s) && !Number.isNaN(e1)) {
-        found.push({ s, e1, e2: Number.isNaN(e2) ? e1 : Math.max(e1, e2) });
-      }
-    }
-  }
-  if (found.length === 0) {
-    const seasonOnlyRe = /\b(?:season[\s._-]*(\d{1,2})|s(\d{2}))\b/gi;
-    const seasons: number[] = [];
-    let sm: RegExpExecArray | null;
-    while ((sm = seasonOnlyRe.exec(text)) !== null) {
-      const sv = parseInt(sm[1] || sm[2], 10);
-      if (!Number.isNaN(sv)) seasons.push(sv);
-    }
-    if (seasons.length > 0 && !seasons.includes(targetS)) {
-      return 0;
-    }
-    return 1;
-  }
-  if (found.some((f) => f.s === targetS && targetE >= f.e1 && targetE <= f.e2)) {
-    return 2;
-  }
-  return 0;
+  return episodeAccuracyForText(text, targetVideoId);
 }
 
 export function computeTitleAccuracy(text: string, titleName?: string): number {
-  if (!titleName) return 1;
-  const stopWords = new Set(["the", "and", "for", "with", "from", "of", "in", "on", "at", "to", "a", "an"]);
-  const tokens = titleName
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .split(/\s+/)
-    .filter((t) => t.length >= 2 && !stopWords.has(t));
-  if (tokens.length === 0) return 1;
-  const textTokens = new Set(
-    text
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, " ")
-      .split(/\s+/)
-      .filter((t) => t.length >= 2)
-  );
-  let matches = 0;
-  for (const tok of tokens) {
-    if (textTokens.has(tok)) matches += 1;
-  }
-  if (matches === 0) return 0;
-  if (matches === tokens.length || (tokens.length >= 2 && matches >= 2)) return 2;
-  return 1;
+  return titleAccuracyForText(text, titleName);
 }
 
 /**

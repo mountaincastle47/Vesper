@@ -5,6 +5,8 @@ import { callLunaFetch, isWebOS } from "./http";
 import { defaultSettings, normalizeUiScale, sha256HexFallback, UI_SCALE_OPTIONS } from "./profiles";
 import { clearFocusMemory } from "./tvNav";
 import {
+  computeEpisodeAccuracy,
+  computeTitleAccuracy,
   evaluateWebosCodecSafety,
   FAILOVER_MAX_TRIES,
   FAILOVER_STALL_MS,
@@ -44,6 +46,7 @@ import {
   sanitizeSrtOrVtt,
   parseSubtitleText,
   setCachedSyncOffset,
+  validateTargetScript,
 } from "./subtitleSync";
 import {
   createSkipPromptState,
@@ -935,5 +938,27 @@ describe("No-Base-Subtitle Auto-Sync (Tier 1C Consensus + Tier 2 Audio-VAD)", ()
     }
     expect(lockedOffset).not.toBeNull();
     expect(Math.abs(lockedOffset! - shift)).toBeLessThanOrEqual(0.35);
+  });
+
+  it("enforces strict 20% target-script ratio via @vesper/core/scriptValidation", () => {
+    expect(
+      validateTargetScript(
+        "1\n00:00:01,000 --> 00:00:03,000\nThis is completely English dialogue with a tiny credit 안녕하세요감사.\n",
+        "ko"
+      )
+    ).toBe(false);
+    expect(
+      validateTargetScript(
+        "1\n00:00:01,000 --> 00:00:03,000\n안녕하세요 반갑습니다 오늘 날씨가 정말 좋네요.\n",
+        "ko"
+      )
+    ).toBe(true);
+  });
+
+  it("delegates episode and title accuracy to @vesper/core/ranking", () => {
+    expect(computeEpisodeAccuracy("Slow.Horses.S04E01.2160p", "tt5875444:4:1")).toBe(2);
+    expect(computeEpisodeAccuracy("Slow.Horses.S03E01.2160p", "tt5875444:4:1")).toBe(0);
+    expect(computeTitleAccuracy("Slow.Horses.S04E01.2160p", "Slow Horses")).toBe(2);
+    expect(computeTitleAccuracy("Completely.Different.Show.S04E01", "Slow Horses")).toBe(0);
   });
 });
