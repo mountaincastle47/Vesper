@@ -28,7 +28,7 @@ interface Props {
   autoHide: boolean;
 }
 
-export const NavRail: React.FC<Props> = ({
+export const NavRail: React.FC<Props> = React.memo(({
   activeTab,
   onSelectTab,
   profile,
@@ -51,7 +51,7 @@ export const NavRail: React.FC<Props> = ({
   return (
     <aside className={`nav-rail ${autoHide ? "auto-hide" : ""}`}>
       <div className="nav-logo" title="Vesper webOS">
-        A
+        V
       </div>
       {items.map((it) => (
         <button
@@ -78,4 +78,4 @@ export const NavRail: React.FC<Props> = ({
       </button>
     </aside>
   );
-};
+});

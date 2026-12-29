@@ -539,7 +539,7 @@ body.oled-mode .browse-backdrop-shade {
   font-weight: 600;
   font-size: 14px;
   cursor: pointer;
-  transition: transform 0.12s ease, background 0.12s ease, box-shadow 0.12s ease;
+  transition: transform 0.12s ease, background 0.12s ease;
 }
 .btn-primary > svg {
   margin-right: 8px;
@@ -631,7 +631,8 @@ body.oled-mode .browse-backdrop-shade {
   background: var(--bg-card);
   border: 1px solid rgba(255, 240, 220, 0.08);
   position: relative;
-  transition: transform 0.14s ease-out, opacity 0.16s ease, box-shadow 0.14s ease-out, border-color 0.14s ease;
+  transition: transform 0.14s ease-out, opacity 0.16s ease;
+  contain: layout style;
 }
 
 .poster-card.wide .poster-img-wrap {

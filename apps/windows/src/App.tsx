@@ -7,7 +7,9 @@ import { SourcesModal } from "./components/SourcesModal";
 import { AddonsPage } from "./pages/AddonsPage";
 import { DetailsPage } from "./pages/DetailsPage";
 import { DiscoverPage } from "./pages/DiscoverPage";
-import { HomePage, type CatalogRail } from "./pages/HomePage";
+import { HomePage } from "./pages/HomePage";
+import { useWindowsLibrary } from "./hooks/useWindowsLibrary";
+import { useWindowsWindowBehavior } from "./hooks/useWindowsWindowBehavior";
 import { LibraryPage } from "./pages/LibraryPage";
 import { SearchPage, type SearchState } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -101,12 +103,6 @@ export const App: React.FC = () => {
 
   const [tab, setTab] = useState<NavTab>("home");
   const [selectedItem, setSelectedItem] = useState<MetaPreview | null>(null);
-  const [addons, setAddons] = useState<StremioAddon[]>([DEFAULT_CINEMETA_ADDON]);
-  const [rails, setRails] = useState<CatalogRail[]>([]);
-  const [animeRails, setAnimeRails] = useState<CatalogRail[]>([]);
-  const [libraryItems, setLibraryItems] = useState<MetaPreview[]>([]);
-  const [continueWatching, setContinueWatching] = useState<MetaPreview[]>([]);
-  const [loadingCatalogs, setLoadingCatalogs] = useState(false);
   const [searchState, setSearchState] = useState<SearchState>({
     query: "",
     results: [],
@@ -149,46 +145,37 @@ export const App: React.FC = () => {
   const [subAutoSyncStatus, setSubAutoSyncStatus] = useState("");
   const [failoverBanner, setFailoverBanner] = useState<string | null>(null);
   const [lowerQualityOffer, setLowerQualityOffer] = useState<number | null>(null);
-  const [isFullscreen, setIsFullscreen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | undefined>(undefined);
-
-  const toggleFullscreen = useCallback(async () => {
-    try {
-      const { getCurrentWindow } = await import("@tauri-apps/api/window");
-      const win = getCurrentWindow();
-      const next = !(await win.isFullscreen());
-      await win.setFullscreen(next);
-      setIsFullscreen(next);
-    } catch {
-      // ignore in browser mode
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!isTauri()) return;
-    import("@tauri-apps/api/window")
-      .then(({ getCurrentWindow }) => getCurrentWindow().isFullscreen())
-      .then(setIsFullscreen)
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    const onGlobalKey = (e: KeyboardEvent) => {
-      if (e.code === "F11") {
-        e.preventDefault();
-        toggleFullscreen();
-      }
-    };
-    window.addEventListener("keydown", onGlobalKey);
-    return () => window.removeEventListener("keydown", onGlobalKey);
-  }, [toggleFullscreen]);
-
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200);
   }, []);
+
+  const { isFullscreen, setIsFullscreen, toggleFullscreen } = useWindowsWindowBehavior({
+    activeProfile,
+    showToast,
+  });
+
+  const {
+    addons,
+    setAddons,
+    rails,
+    animeRails,
+    libraryItems,
+    setLibraryItems,
+    continueWatching,
+    setContinueWatching,
+    loadingCatalogs,
+    rawLibraryMapRef,
+    handleRemoveFromContinueWatching,
+  } = useWindowsLibrary({
+    profiles,
+    activeProfile,
+    showToast,
+    setSelectedItem,
+  });
 
   const sessionRef = useRef<PlaybackSession | null>(null);
   const timePosRef = useRef(0);
@@ -203,7 +190,6 @@ export const App: React.FC = () => {
   const stallTimerRef = useRef<number | undefined>(undefined);
   const bufferCountRef = useRef(0);
   const bufferTimestampsRef = useRef<number[]>([]);
-  const rawLibraryMapRef = useRef<Map<string, any>>(new Map());
 
   useEffect(() => {
     sessionRef.current = session;
@@ -213,218 +199,9 @@ export const App: React.FC = () => {
   }, [session]);
 
   useEffect(() => {
-    document.body.classList.toggle("oled-mode", Boolean(activeProfile?.settings.oledMode));
-  }, [activeProfile?.settings.oledMode]);
-
-  useEffect(() => {
-    const pct = normalizeUiScale(activeProfile?.settings.uiScale);
-    desktopApi.setUiScale(pct).catch(() => {});
-  }, [activeProfile?.settings.uiScale]);
-
-  useEffect(() => {
     setSearchState({ query: "", results: [], typeFilter: "all" });
   }, [activeProfile?.id]);
 
-  // Non-blocking startup update check
-  useEffect(() => {
-    checkForUpdate()
-      .then((res) => {
-        if (res.hasUpdate) {
-          showToast(`Update available: v${res.latestVersion} — open Settings → Desktop to download`);
-        }
-      })
-      .catch(() => {});
-  }, [showToast]);
-
-  // Load addons, catalogs, library, and anime schedule in parallel when profile activates
-  useEffect(() => {
-    if (!activeProfile) return;
-    let cancelled = false;
-    setLoadingCatalogs(true);
-    desktopApi.setDiscordActivity("Browsing Vesper", activeProfile.name);
-
-    // 1. Library & Continue Watching (starts immediately so Continue Watching renders first)
-    const loadLibraryTask = (async () => {
-      try {
-        if (activeProfile.authKey) {
-          const libRaw = await getLibrary(activeProfile.authKey);
-          if (cancelled) return;
-
-          const rawMap = new Map<string, any>();
-          for (const x of libRaw) {
-            if (x?._id) rawMap.set(x._id, x);
-          }
-          rawLibraryMapRef.current = rawMap;
-
-          const toPreview = (x: any): MetaPreview => {
-            const parsed = parseVideoId(x.state?.video_id);
-            const rawOffset = Number(x.state?.timeOffset || 0);
-            const rawDur = Number(x.state?.duration || 0);
-            const { timeOffsetSec, durationSec } = normalizeLibraryTimeSec(rawOffset, rawDur);
-            const pendingNext = isNextEpisodePendingRaw(x);
-            return {
-              id: x._id,
-              imdb_id: extractImdbId(x._id, x.imdb_id, x.state?.video_id),
-              type: x.type || "movie",
-              name: x.name,
-              poster: x.poster,
-              background: x.background,
-              releaseInfo: x.year ? String(x.year) : undefined,
-              _progress: pendingNext
-                ? {
-                    timeOffset: 0,
-                    duration: durationSec,
-                    videoId: x.state?.video_id,
-                    season: parsed.season,
-                    episode: parsed.episode,
-                    nextEpisodePending: true,
-                  }
-                : timeOffsetSec >= 5 && durationSec > 0
-                ? {
-                    timeOffset: timeOffsetSec,
-                    duration: durationSec,
-                    videoId: x.state?.video_id,
-                    season: parsed.season,
-                    episode: parsed.episode,
-                  }
-                : undefined,
-            };
-          };
-
-          const myLibrary = libRaw
-            .filter((x) => !x.removed && x._id && x.name)
-            .map(toPreview);
-
-          const cwList = dedupeContinueWatching(
-            libRaw
-              .filter((x) => x.type !== "other" && (!x.removed || x.temp) && x._id && x.name)
-              .sort((a, b) => {
-                const cmp = String(b.state?.lastWatched || "").localeCompare(
-                  String(a.state?.lastWatched || "")
-                );
-                if (cmp !== 0) return cmp;
-                const aImdb = /^tt\d+$/i.test(String(a._id || "")) ? 1 : 0;
-                const bImdb = /^tt\d+$/i.test(String(b._id || "")) ? 1 : 0;
-                return bImdb - aImdb;
-              })
-              .map(toPreview)
-              .filter(
-                (m) =>
-                  m._progress &&
-                  (m._progress.nextEpisodePending ||
-                    (m._progress.duration > 0 &&
-                      m._progress.timeOffset / m._progress.duration < 0.9))
-              )
-          );
-
-          if (!cancelled) {
-            setLibraryItems(myLibrary);
-            setContinueWatching(cwList);
-          }
-        } else {
-          // Guest profile local persistence
-          const rawGuest = localStorage.getItem(`vesper_guest_lib_${activeProfile.id}`);
-          const guestItems: MetaPreview[] = rawGuest ? JSON.parse(rawGuest) : [];
-          if (!cancelled) {
-            setLibraryItems(guestItems);
-            setContinueWatching(
-              dedupeContinueWatching(
-                guestItems.filter(
-                  (m) =>
-                    m._progress &&
-                    (m._progress.nextEpisodePending ||
-                      (m._progress.duration > 0 && m._progress.timeOffset / m._progress.duration < 0.9))
-                )
-              )
-            );
-          }
-        }
-      } catch {
-        // ignore library load errors on startup
-      }
-    })();
-
-    // 2. Addons + Shared Addons (parallel) + Catalog Rails
-    const loadCatalogsTask = (async () => {
-      try {
-        const otherSharers = profiles.filter(
-          (p) => p.id !== activeProfile.id && p.shareStreams && p.authKey
-        );
-        const [primaryAddons, sharedResults] = await Promise.all([
-          getAddons(activeProfile.authKey),
-          Promise.allSettled(otherSharers.map((sharer) => getAddons(sharer.authKey))),
-        ]);
-
-        let userAddons = primaryAddons.length > 0 ? [...primaryAddons] : [DEFAULT_CINEMETA_ADDON];
-        for (const res of sharedResults) {
-          if (res.status !== "fulfilled") continue;
-          for (const a of res.value) {
-            if (!a.flags?.official && !userAddons.some((u) => u.transportUrl === a.transportUrl)) {
-              userAddons.push(a);
-            }
-          }
-        }
-
-        if (cancelled) return;
-        setAddons(userAddons);
-
-        const catTargets = userAddons
-          .flatMap((addon) =>
-            (addon.manifest.catalogs || [])
-              .filter((c) => !c.extra?.some((e) => e.isRequired))
-              .map((c) => ({ addon, c }))
-          )
-          .slice(0, 6);
-
-        const loadedRails = await Promise.all(
-          catTargets.map(async ({ addon, c }) => {
-            try {
-              const items = await fetchCatalog(addon, c.type, c.id);
-              return {
-                title: c.name || `${addon.manifest.name} · ${c.type}`,
-                items: items.slice(0, 24),
-              };
-            } catch {
-              return { title: c.name || addon.manifest.name, items: [] };
-            }
-          })
-        );
-        if (!cancelled) {
-          setRails(loadedRails.filter((r) => r.items.length > 0));
-        }
-      } catch {
-        // ignore catalog errors
-      } finally {
-        if (!cancelled) setLoadingCatalogs(false);
-      }
-    })();
-
-    // 3. Anime Schedule (AniList GraphQL primary + Season airing rail)
-    const loadAnimeTask = (async () => {
-      try {
-        const [sched, season] = await Promise.all([
-          fetchAnimeScheduleToday(),
-          fetchAnimeAiringSeason(),
-        ]);
-        if (!cancelled) {
-          const nextAnimeRails: CatalogRail[] = [];
-          if (sched.length > 0) nextAnimeRails.push({ title: "Airing Today", items: sched });
-          if (season.length > 0) nextAnimeRails.push({ title: "Popular Airing This Season", items: season });
-          setAnimeRails(nextAnimeRails);
-        }
-      } catch {
-        // ignore
-      }
-    })();
-
-    void Promise.allSettled([loadLibraryTask, loadCatalogsTask, loadAnimeTask]);
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeProfile?.id]);
-
-  // Apply profile settings to mpv
   const applySettingsToMpv = useCallback((s: ProfileSettings, isBinge = false, rememberedSubLang?: string | null) => {
     mpvApi.setProperty("alang", s.audioLangs);
     if (rememberedSubLang === "off") {
@@ -862,71 +639,6 @@ export const App: React.FC = () => {
       await saveLibraryItems(activeProfile.authKey, [putObj, ...clearedAliases]).catch(() => {});
     }
   }, [activeProfile, addons]);
-
-  const handleRemoveFromContinueWatching = useCallback(
-    async (item: MetaPreview) => {
-      if (!activeProfile) return;
-      const matchingRaw = findMatchingRawLibraryItems(rawLibraryMapRef.current, item);
-      const putItems =
-        matchingRaw.length > 0
-          ? matchingRaw.map((raw) => {
-              const rewound = buildStremioLibraryPutItem(raw, {
-                id: String(raw._id),
-                type: raw.type || item.type,
-                name: raw.name || item.name,
-                poster: raw.poster || item.poster,
-                background: raw.background || item.background,
-                clearProgress: true,
-              });
-              rawLibraryMapRef.current.set(String(raw._id), rewound);
-              return rewound;
-            })
-          : [
-              buildStremioLibraryPutItem(undefined, {
-                id: item.id,
-                type: item.type,
-                name: item.name,
-                poster: item.poster,
-                background: item.background,
-                clearProgress: true,
-              }),
-            ];
-
-      setContinueWatching((prev) => prev.filter((x) => !isSameLibraryTitle(x, item)));
-      setLibraryItems((prev) => {
-        const next = prev.map((x) =>
-          isSameLibraryTitle(x, item) ? { ...x, _progress: undefined } : x
-        );
-        if (!activeProfile.authKey) {
-          localStorage.setItem(`vesper_guest_lib_${activeProfile.id}`, JSON.stringify(next));
-        }
-        return next;
-      });
-      setSelectedItem((prev) =>
-        prev && isSameLibraryTitle(prev, item) ? { ...prev, _progress: undefined } : prev
-      );
-
-      if (activeProfile.authKey) {
-        try {
-          await saveLibraryItems(activeProfile.authKey, putItems);
-        } catch {
-          showToast("Failed to sync removal with Stremio");
-          return;
-        }
-      }
-      showToast(`Removed “${item.name}” from Continue Watching`);
-    },
-    [activeProfile, showToast]
-  );
-
-  // Periodic 20s progress sync so closing the window directly still saves Continue Watching
-  useEffect(() => {
-    if (!session) return;
-    const id = window.setInterval(() => {
-      persistPlaybackProgress();
-    }, 20_000);
-    return () => window.clearInterval(id);
-  }, [session?.videoId, persistPlaybackProgress]);
 
   const stopPlayback = useCallback(async (skipSave = false) => {
     if (stallTimerRef.current) window.clearTimeout(stallTimerRef.current);

@@ -7,11 +7,14 @@ import java.io.File
 
 /** Media3's DefaultMediaSourceFactory reflects into the DASH module, which Alder does not ship (#191). */
 class PlaybackSourceTest {
-    private val source = File("src/main/java/dev/vesper/PlayerActivity.kt")
-        .takeIf { it.exists() } ?: File("app/src/main/java/dev/vesper/PlayerActivity.kt")
+    private val dir = File("src/main/java/dev/vesper")
+        .takeIf { it.exists() } ?: File("app/src/main/java/dev/vesper")
 
     @Test fun playbackBuildsSourcesWithoutDefaultMediaSourceFactory() {
-        val code = source.readText()
+        val code = dir.listFiles()
+            ?.filter { it.name == "PlayerActivity.kt" || it.name.startsWith("TvPlayer") }
+            ?.joinToString("\n") { it.readText() }
+            .orEmpty()
         assertFalse(code.contains("DefaultMediaSourceFactory("))
         assertTrue(code.contains("ProgressiveMediaSource.Factory"))
         assertTrue(code.contains("HlsMediaSource.Factory"))

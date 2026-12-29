@@ -103,9 +103,9 @@ fun brightLeft(pixels: IntArray, width: Int): Boolean {
 
 /** What every screen shares: the signed-in account, background work, and the few view helpers the plain UI uses. */
 abstract class Screen : Activity() {
-    protected val main = Handler(Looper.getMainLooper())
+    val main = Handler(Looper.getMainLooper())
     /** The Stremio account of the profile in use. */
-    protected val authKey: String? get() = Profiles.active(this)?.authKey
+    val authKey: String? get() = Profiles.active(this)?.authKey
 
     /** The Settings › Text and poster size this screen was built with; a different one rebuilds it (see onResume). */
     private var builtScale = 1f
@@ -153,7 +153,7 @@ abstract class Screen : Activity() {
      * itself, so the viewer is told first. Without permission to install apps, Android's page for it opens, and the
      * install goes on when the viewer comes back with it allowed; a TV without that page gets the steps instead.
      */
-    protected fun installUpdate(release: Updates.Release) {
+    fun installUpdate(release: Updates.Release) {
         if (!Updates.canInstall(this)) {
             pendingInstall = release
             if (!Updates.askToInstall(this)) {
@@ -183,7 +183,7 @@ abstract class Screen : Activity() {
     }
 
     /** Runs [work] off the main thread and hands its result back on it, unless the screen is gone. */
-    protected fun <T> background(work: () -> T, executor: Executor = pool, done: (Result<T>) -> Unit) {
+    fun <T> background(work: () -> T, executor: Executor = pool, done: (Result<T>) -> Unit) {
         executor.execute {
             val result = runCatching(work)
             main.post { if (!isDestroyed) done(result) }
@@ -209,17 +209,17 @@ abstract class Screen : Activity() {
     fun text(words: Int, sp: Float, bold: Boolean = false, color: Int = TEXT, serif: Boolean = false) =
         text(getString(words), sp, bold, color, serif)
 
-    protected fun caps(value: String, color: Int = TEXT_2) = text(value.uppercase(), CAPS, bold = true, color = color).apply {
+    fun caps(value: String, color: Int = TEXT_2) = text(value.uppercase(), CAPS, bold = true, color = color).apply {
         letterSpacing = 0.12f
     }
 
-    protected fun caps(words: Int, color: Int = TEXT_2) = caps(getString(words), color)
+    fun caps(words: Int, color: Int = TEXT_2) = caps(getString(words), color)
 
     /** [count] in the plural form the viewer's language needs ("1 season", "5 seasons"). */
-    protected fun plural(words: Int, count: Int, vararg more: Any): String =
+    fun plural(words: Int, count: Int, vararg more: Any): String =
         resources.getQuantityString(words, count, count, *more)
 
-    protected fun column(gravity: Int, vararg views: View) = LinearLayout(this).apply {
+    fun column(gravity: Int, vararg views: View) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         clipChildren = false // focused pills and pictures grow past their own bounds
         this.gravity = gravity
@@ -227,9 +227,9 @@ abstract class Screen : Activity() {
         views.forEach { addView(it, it.layoutParams ?: wrap()) }
     }
 
-    protected fun <V : View> V.marginTop(top: Int) = apply { layoutParams = wrap().apply { topMargin = dp(top) } }
+    fun <V : View> V.marginTop(top: Int) = apply { layoutParams = wrap().apply { topMargin = dp(top) } }
 
-    protected fun wrap() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+    fun wrap() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
 
     fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -238,7 +238,7 @@ abstract class Screen : Activity() {
     private var shadeSource: Bitmap? = null
 
     /** The left shade is for text over bare art; a screen that puts its text on glass can lift it off the art. */
-    protected fun leftShade(on: Boolean) {
+    fun leftShade(on: Boolean) {
         windowShade?.enter()?.alpha(if (on) 1f else 0f)?.start()
     }
 
@@ -258,7 +258,7 @@ abstract class Screen : Activity() {
     }
 
     /** Sharp film art fills the screen; shade stays behind text and the bottom row. */
-    protected fun setWindowed(content: View, backdrop: View = View(this).apply { background = mood() }) {
+    fun setWindowed(content: View, backdrop: View = View(this).apply { background = mood() }) {
         windowArt = backdrop as? ImageView
         shadeSource = null
         window.setBackgroundDrawable(null) // the scene paints the whole screen
@@ -288,7 +288,7 @@ abstract class Screen : Activity() {
     }
 
     /** A quiet tinted row on the pane (episodes, sources): no edge, no glass of its own. */
-    protected fun tile(radiusDp: Int = TILE_RADIUS) = GradientDrawable().apply {
+    fun tile(radiusDp: Int = TILE_RADIUS) = GradientDrawable().apply {
         setColor(0x14FFFFFF)
         cornerRadius = dp(radiusDp).toFloat()
     }
@@ -297,7 +297,7 @@ abstract class Screen : Activity() {
     private fun mood() = rounded(BASE, 0)
 
     /** Black on white with the standard 4-module quiet zone, whole pixels per module so it stays sharp. */
-    protected fun qrBitmap(text: String, maxPx: Int): Bitmap {
+    fun qrBitmap(text: String, maxPx: Int): Bitmap {
         val m = Qr.encode(text)
         val n = m.size + 8
         val px = maxOf(1, maxPx / n)
@@ -324,7 +324,7 @@ abstract class Screen : Activity() {
     }
 
     /** A stable reading surface over moving video, which cannot use the artwork frost. */
-    protected fun videoGlass(radiusDp: Int): Drawable =
+    fun videoGlass(radiusDp: Int): Drawable =
         LayerDrawable(arrayOf(rounded(VIDEO_GLASS_BASE, radiusDp), glass(radiusDp)))
 
     /** The glass's top highlight, like CSS `inset 0 1px 0`: a 1 dp sliver that follows the corners and thins out down
@@ -344,13 +344,13 @@ abstract class Screen : Activity() {
         return shape.apply { op(lower, Path.Op.DIFFERENCE) }
     }
 
-    protected fun pill(words: Int, icon: Int = 0): TextView = pill(getString(words), icon)
+    fun pill(words: Int, icon: Int = 0): TextView = pill(getString(words), icon)
 
     /**
      * Compact 38 dp glass circle button for secondary title actions (+, ✓, ↺, ⓘ, trailer).
      * Focus brightens the glass face and icon without outlines or rings; [onFocus] lets the caller show a label below.
      */
-    protected fun iconButton(
+    fun iconButton(
         symbol: String,
         description: String,
         iconRes: Int = 0,
@@ -450,7 +450,7 @@ abstract class Screen : Activity() {
     }
 
     /** The warm-white primary action; focus lifts and grows it with a centered tungsten glow. */
-    protected fun pill(label: String, icon: Int = 0): TextView = text(label, SMALL, bold = true).apply {
+    fun pill(label: String, icon: Int = 0): TextView = text(label, SMALL, bold = true).apply {
         isFocusable = true
         gravity = Gravity.CENTER_VERTICAL
         minHeight = dp(BUTTON_H)
@@ -498,7 +498,7 @@ abstract class Screen : Activity() {
      * one alone: a scroller's clip is what hides rows and cards that have scrolled out, and unclipping it let Home's
      * rows slide over the title. Rows give their cards room to grow with their own padding.
      */
-    protected fun View.grow(on: Boolean, by: Float = CARD_GROW): android.view.ViewPropertyAnimator {
+    fun View.grow(on: Boolean, by: Float = CARD_GROW): android.view.ViewPropertyAnimator {
         if (on) generateSequence(parent as? android.view.ViewGroup) { it.parent as? android.view.ViewGroup }
             .takeWhile { it !is android.widget.ScrollView && it !is android.widget.HorizontalScrollView && it !is android.widget.AbsListView }
             .forEach { it.clipChildren = false; it.clipToPadding = false }
@@ -511,11 +511,11 @@ abstract class Screen : Activity() {
         animate().setDuration(ms).setInterpolator(EASE_OUT)
 
     /** Something leaves: [QUICK_MS], easing in, so it gets out of the way faster than it came. */
-    protected fun View.exit(ms: Long = QUICK_MS): android.view.ViewPropertyAnimator =
+    fun View.exit(ms: Long = QUICK_MS): android.view.ViewPropertyAnimator =
         animate().setDuration(ms).setInterpolator(EASE_IN)
 
     /** A wrong PIN: a short side-to-side shake. */
-    protected fun View.shake() {
+    fun View.shake() {
         val d = dp(16).toFloat()
         animate().translationX(d).setDuration(FOCUS_MS / 3).setInterpolator(EASE_OUT).withEndAction {
             animate().translationX(-d).setDuration(FOCUS_MS / 2).withEndAction {
@@ -524,10 +524,10 @@ abstract class Screen : Activity() {
         }.start()
     }
 
-    protected fun chip(words: Int, selected: Boolean = false) = chip(getString(words), selected)
+    fun chip(words: Int, selected: Boolean = false) = chip(getString(words), selected)
 
     /** A persistent choice: its dot remains after remote focus moves. */
-    protected fun chip(label: String, selected: Boolean = false) = text(label, SMALL).apply {
+    fun chip(label: String, selected: Boolean = false) = text(label, SMALL).apply {
         select(label, selected)
         isFocusable = true
         gravity = Gravity.CENTER
@@ -538,7 +538,7 @@ abstract class Screen : Activity() {
     }
 
     /** A chip that opens a list ([choose]): full-strength words, a chevron centred after them, solid glass. */
-    protected fun dropdown(label: String) = chip(label).apply {
+    fun dropdown(label: String) = chip(label).apply {
         setTextColor(TEXT)
         setCompoundDrawablesRelative(null, null, getDrawable(R.drawable.ic_chevron_down)?.mutate()?.apply {
             setTint(TEXT_2); setBounds(0, 0, dp(14), dp(14))
@@ -548,13 +548,13 @@ abstract class Screen : Activity() {
     }
 
     /** Solid smoked glass over posters; focus lights the face without an outline. */
-    protected fun listChipBackground(focused: Boolean) = GradientDrawable().apply {
+    fun listChipBackground(focused: Boolean) = GradientDrawable().apply {
         cornerRadius = dp(CHIP_H / 2).toFloat()
         setColor(if (focused) CHIP_FOCUSED else CHIP_REST)
     }
 
     /** A [chip]'s open state: the tungsten dot and full-strength words. */
-    protected fun TextView.select(label: String, selected: Boolean) {
+    fun TextView.select(label: String, selected: Boolean) {
         isSelected = selected
         setTextColor(if (selected) TEXT else TEXT_2)
         text = if (!selected) label else android.text.SpannableString("•  $label").apply {
@@ -562,13 +562,13 @@ abstract class Screen : Activity() {
         }
     }
 
-    protected fun caption(value: String, keepPrevious: Boolean = true, shade: Float = 0f) = text(value, SMALL).apply {
+    fun caption(value: String, keepPrevious: Boolean = true, shade: Float = 0f) = text(value, SMALL).apply {
         setPadding(dp(12), dp(6), dp(12), dp(6))
         background = glassOver(this, 16, shade = shade, keepPrevious = keepPrevious)
     }
 
     /** "[OK] Play / pause": the key in a small box, then what it does. */
-    protected fun keyHint(key: String, does: String) = LinearLayout(this).apply {
+    fun keyHint(key: String, does: String) = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
         addView(text(key, 9f, bold = true, color = BASE).apply {
             background = rounded(TEXT_2, 3)
@@ -579,7 +579,7 @@ abstract class Screen : Activity() {
     }
 
     /** A quiet outlined tag beside a row's name ("Built-in", "ElfHosted", "THIS PROFILE"). */
-    protected fun tag(label: String, color: Int = TEXT_3) = text(label, SMALL, color = color).apply {
+    fun tag(label: String, color: Int = TEXT_3) = text(label, SMALL, color = color).apply {
         includeFontPadding = false
         maxLines = 1
         ellipsize = android.text.TextUtils.TruncateAt.END
@@ -588,10 +588,10 @@ abstract class Screen : Activity() {
     }
 
     /** A hairline under a list row. */
-    protected fun divider() = View(this).apply { setBackgroundColor(GLASS_EDGE) }
+    fun divider() = View(this).apply { setBackgroundColor(GLASS_EDGE) }
 
     /** Alder's mark beside the serif "Vesper": top left of the picker and sign-in, and Settings › About. */
-    protected fun brand(size: Float = WORDMARK) = LinearLayout(this).apply {
+    fun brand(size: Float = WORDMARK) = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
         val mark = (size * 1.3f).toInt() // the mark's art fills about two thirds of its square
         addView(ImageView(context).apply { setImageResource(R.drawable.ic_alder_mark) }, LinearLayout.LayoutParams(dp(mark), dp(mark)))
@@ -599,7 +599,7 @@ abstract class Screen : Activity() {
     }
 
     /** The source's tag beside a rating ("IMDb", "Letterboxd"), as tall as the letters. */
-    protected fun ratingTag(source: String = "IMDb", sp: Float = SMALL) = text(source, sp, bold = true, color = TUNGSTEN).apply {
+    fun ratingTag(source: String = "IMDb", sp: Float = SMALL) = text(source, sp, bold = true, color = TUNGSTEN).apply {
         background = GradientDrawable().apply {
             cornerRadius = dp(3).toFloat()
             setColor(GLASS)
@@ -611,14 +611,14 @@ abstract class Screen : Activity() {
     }
 
     /** [ratings] as tag and number pairs, "IMDb 7.9  Letterboxd 3.9", into [row] after what it already holds. */
-    protected fun addRatings(row: LinearLayout, ratings: List<Pair<String, String>>, tagSp: Float = SMALL, firstGap: Int = 10) =
+    fun addRatings(row: LinearLayout, ratings: List<Pair<String, String>>, tagSp: Float = SMALL, firstGap: Int = 10) =
         ratings.forEachIndexed { i, (source, value) ->
             row.addView(ratingTag(source, tagSp), wrap().apply { marginStart = dp(if (i == 0) firstGap else 10) })
             row.addView(text(value, SMALL, color = TEXT_2).onArt(), wrap().apply { marginStart = dp(6) })
         }
 
     /** One line of typing (an addon address, an API key) on glass; OK on the keyboard or the button hands it over, trimmed. */
-    protected fun askText(title: Int, action: Int, hint: String? = null, initial: String = "", done: (String) -> Unit) {
+    fun askText(title: Int, action: Int, hint: String? = null, initial: String = "", done: (String) -> Unit) {
         val dialog = android.app.Dialog(this).apply { requestWindowFeature(android.view.Window.FEATURE_NO_TITLE) }
         val field = android.widget.EditText(this).apply {
             this.hint = hint
@@ -656,7 +656,7 @@ abstract class Screen : Activity() {
      * Text too long for a remote (an API key), sent from a phone: a QR opens a one-box page served by the TV itself on
      * the home network (PhoneEntry). "Type it instead" falls back to [askText], as does a TV with no network address.
      */
-    protected fun askOnPhone(title: Int, initial: String = "", done: (String) -> Unit) {
+    fun askOnPhone(title: Int, initial: String = "", done: (String) -> Unit) {
         val dialog = android.app.Dialog(this).apply { requestWindowFeature(android.view.Window.FEATURE_NO_TITLE) }
         val entry = runCatching {
             PhoneEntry({ saved ->
@@ -703,7 +703,7 @@ abstract class Screen : Activity() {
      * Sends the saved crash (Crashes.send) and says whether it went. Home asks after a crash; Settings › About offers it
      * until it is sent. Off the main thread: the worker files a GitHub issue, which takes a second or two.
      */
-    protected fun sendReport(done: () -> Unit = {}) = background({ Crashes.send(applicationContext) }) { result ->
+    fun sendReport(done: () -> Unit = {}) = background({ Crashes.send(applicationContext) }) { result ->
         if (isFinishing) return@background
         choose(getString(if (result.isSuccess) R.string.report_sent_title else R.string.report_failed_title),
             listOf(getString(R.string.action_ok)),
@@ -712,7 +712,7 @@ abstract class Screen : Activity() {
     }
 
     /** Null animates loading; for countdowns set progress to fraction × max as time changes. */
-    protected fun ring(fraction: Float? = null): ProgressBar = object : ProgressBar(this, null,
+    fun ring(fraction: Float? = null): ProgressBar = object : ProgressBar(this, null,
         // A countdown needs a style that keeps its progress; the default one is indeterminate-only and reads 0.
         if (fraction == null) android.R.attr.progressBarStyle else android.R.attr.progressBarStyleHorizontal) {
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -739,7 +739,7 @@ abstract class Screen : Activity() {
     }
 
     /** On-screen progress overlay: dark veil with a tungsten ring and status message in the center. */
-    protected fun loadingOverlay(statusText: String = getString(R.string.finding_sources)): Pair<FrameLayout, TextView> {
+    fun loadingOverlay(statusText: String = getString(R.string.finding_sources)): Pair<FrameLayout, TextView> {
         val label = text(statusText, BODY, color = TEXT_2).onArt()
         val veil = FrameLayout(this).apply {
             visibility = View.GONE
@@ -756,7 +756,7 @@ abstract class Screen : Activity() {
     }
 
     /** One list-row focus treatment across settings, episodes, sources and menus. */
-    protected fun View.rowFocus(radiusDp: Int = 8, rest: () -> android.graphics.drawable.Drawable? = { null }, also: (Boolean) -> Unit = {}) {
+    fun View.rowFocus(radiusDp: Int = 8, rest: () -> android.graphics.drawable.Drawable? = { null }, also: (Boolean) -> Unit = {}) {
         isFocusable = true
         background = rest()
         setOnFocusChangeListener { v, has ->
@@ -777,7 +777,7 @@ abstract class Screen : Activity() {
     }
 
     /** The screen's art, behind its glass: what [glassOver] frosts. Screens with art behind them name it. */
-    protected open val backdrop: ImageView? get() = null
+    open val backdrop: ImageView? get() = null
 
     private class FrostHost(val view: View, var attached: Boolean = view.isAttachedToWindow)
     private var frostSource: Bitmap? = null
@@ -791,7 +791,7 @@ abstract class Screen : Activity() {
      */
     /** [shade]: how much of the screen's own shade lies over the art there (0..1), so glass over a shaded part of the art
      *  is as dark as the art around it instead of a milky patch of the unshaded picture. */
-    protected fun glassOver(host: View, radiusDp: Int, shade: Float = 0f, keepPrevious: Boolean = true): Drawable {
+    fun glassOver(host: View, radiusDp: Int, shade: Float = 0f, keepPrevious: Boolean = true): Drawable {
         // No art to frost (Settings): the glass sits on the base colour, so a dialog doesn't show the rows under it.
         val behind = backdrop ?: return LayerDrawable(arrayOf(rounded(BASE, radiusDp), glass(radiusDp)))
         frostHosts.removeAll { it.attached && !it.view.isAttachedToWindow }
@@ -813,7 +813,7 @@ abstract class Screen : Activity() {
     }
 
     /** The art behind changed: glass redraws with the new picture once it's blurred. */
-    protected fun refrost() {
+    fun refrost() {
         frostHosts.removeAll { it.attached && !it.view.isAttachedToWindow }
         frostHosts.toList().forEach { if (it.view.isAttachedToWindow) it.view.invalidate() }
         updateWindowShade()
@@ -885,7 +885,7 @@ abstract class Screen : Activity() {
         addView(View(context), LinearLayout.LayoutParams(0, -1, 1f - p))
     }
 
-    protected fun timeLeft(duration: Long, position: Long): String? {
+    fun timeLeft(duration: Long, position: Long): String? {
         if (position <= 0 || duration <= position) return null
         val minutes = (duration - position) / 60_000
         return when {
@@ -895,13 +895,13 @@ abstract class Screen : Activity() {
         }
     }
 
-    protected fun isInside(v: View, parent: View): Boolean = generateSequence(v) { it.parent as? View }.any { it === parent }
+    fun isInside(v: View, parent: View): Boolean = generateSequence(v) { it.parent as? View }.any { it === parent }
 
     /**
      * A short list to pick from (a menu, a genre, a yes or no), on glass with tungsten focus, in
      * place of Android's grey dialog. [checked] gets a tick (the choice in use); the remote starts on [focus].
      */
-    protected fun choose(title: String, items: List<String>, message: String? = null, checked: Int = -1,
+    fun choose(title: String, items: List<String>, message: String? = null, checked: Int = -1,
                          focus: Int = maxOf(checked, 0), widthDp: Int = if (items.size > 8) 300 else 340,
                          pick: (Int) -> Unit) {
         val dialog = android.app.Dialog(this).apply { requestWindowFeature(android.view.Window.FEATURE_NO_TITLE) }
@@ -947,7 +947,7 @@ abstract class Screen : Activity() {
     }
 
     /** Highlights come from CHANGELOG.md; the full release notes remain one remote action away. */
-    protected fun whatsNew(version: String = Updates.mine(this), quiet: Boolean = false) {
+    fun whatsNew(version: String = Updates.mine(this), quiet: Boolean = false) {
         val changelog = runCatching { assets.open("CHANGELOG.md").bufferedReader().use { it.readText() } }.getOrDefault("")
         val debug = applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
         val preview = if (debug) changesFor(changelog, "Unreleased") else emptyList()
@@ -1237,7 +1237,7 @@ abstract class Screen : Activity() {
     }
 
     /** One glass error card with a plain message and a next action. */
-    protected fun failed(message: String, retry: () -> Unit) = column(Gravity.START,
+    fun failed(message: String, retry: () -> Unit) = column(Gravity.START,
         text(message, BODY, color = TEXT),
         pill(R.string.action_try_again).apply { setOnClickListener { retry() } }.marginTop(16),
     ).apply {

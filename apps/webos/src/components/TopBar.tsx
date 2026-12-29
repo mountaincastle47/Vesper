@@ -28,7 +28,7 @@ function formatClock(now: Date): string {
   return `${hh < 10 ? "0" : ""}${hh}:${mm < 10 ? "0" : ""}${mm}`;
 }
 
-export const TopBar: React.FC<Props> = ({
+export const TopBar: React.FC<Props> = React.memo(({
   activeTab,
   onSelectTab,
   profile,
@@ -120,4 +120,4 @@ export const TopBar: React.FC<Props> = ({
       </div>
     </header>
   );
-};
+});
