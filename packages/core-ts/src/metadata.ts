@@ -12,7 +12,16 @@ const metaCache = new TtlCache<EnrichedMetadata>(30 * 60_000, 250);
 const animeScheduleCache = new TtlCache<MetaPreview[]>(15 * 60_000, 10);
 
 export const DEFAULT_RPDB_KEY = "t0-free-rpdb";
-export const DEFAULT_TMDB_KEY = "844dba0bfd8f3a4f3799f6130ef9e335";
+export const DEFAULT_TMDB_KEY = "";
+let buildDefaultTmdbKey = "";
+
+export function setDefaultTmdbKey(key: string): void {
+  buildDefaultTmdbKey = (key || "").trim();
+}
+
+export function getDefaultTmdbKey(): string {
+  return buildDefaultTmdbKey;
+}
 
 export async function verifyRpdbApiKey(
   apiKey: string
@@ -212,7 +221,7 @@ export async function fetchEnrichedMetadata(opts: {
   language?: string;
   isAnime?: boolean;
 }): Promise<EnrichedMetadata> {
-  const effectiveTmdbKey = opts.tmdbApiKey?.trim() || DEFAULT_TMDB_KEY;
+  const effectiveTmdbKey = opts.tmdbApiKey?.trim() || buildDefaultTmdbKey;
   const key = `${opts.imdbId}:${opts.language || "en-US"}:${effectiveTmdbKey}:${!!opts.mdblistApiKey}`;
   return metaCache.getOrFetch(key, async () => {
     const result: EnrichedMetadata = {

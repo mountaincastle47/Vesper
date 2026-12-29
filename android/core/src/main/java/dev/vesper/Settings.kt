@@ -178,6 +178,12 @@ object Settings {
     fun episodeBadges(c: Context) = prefs(c).getString("episodeBadges", "aired").orEmpty().ifEmpty { "aired" }
     fun mdblistKey(c: Context) = prefs(c).getString("mdblistKey", "").orEmpty()
     fun setMdblistKey(c: Context, key: String) = prefs(c).edit().putString("mdblistKey", key.trim()).apply()
+    fun tmdbKey(c: Context) = prefs(c).getString("tmdbKey", "").orEmpty()
+    fun setTmdbKey(c: Context, key: String) {
+        val clean = key.trim()
+        prefs(c).edit().putString("tmdbKey", clean).apply()
+        Tmdb.setApiKey(clean)
+    }
     /** Letterboxd is asked for only when it can show: a film, a key, and a pick that includes it. */
     fun wantsLetterboxd(c: Context, type: String, id: String) =
         type == "movie" && id.startsWith("tt") && ratings(c) !in setOf("imdb", "off") && mdblistKey(c).isNotEmpty()

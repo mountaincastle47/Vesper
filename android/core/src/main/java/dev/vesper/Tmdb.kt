@@ -8,18 +8,48 @@ import java.util.concurrent.ConcurrentHashMap
  * Enriches movie and series cast metadata with full cast lists, directors, character names, and headshot photos from TMDB.
  */
 object Tmdb {
-    private const val KEY = "844dba0bfd8f3a4f3799f6130ef9e335"
     private const val BASE = "https://api.themoviedb.org/3"
     private val memoryCache = ConcurrentHashMap<String, List<CastMember>>()
     private val creditsCache = ConcurrentHashMap<String, Set<String>>()
     private val similarCache = ConcurrentHashMap<String, List<Meta>>()
     private val languagesCache = ConcurrentHashMap<String, List<Pair<String, String>>>()
 
+    @Volatile private var apiKeyOverride: String = ""
+
+    fun setApiKey(key: String) {
+        val clean = key.trim()
+        if (clean != apiKeyOverride) {
+            apiKeyOverride = clean
+            memoryCache.clear()
+            creditsCache.clear()
+            similarCache.clear()
+            languagesCache.clear()
+        }
+    }
+
+    fun apiKey(): String = apiKeyOverride.ifBlank { dev.vesper.core.BuildConfig.TMDB_API_KEY.trim() }
+
+    val hasApiKey: Boolean get() = apiKey().isNotEmpty()
+
+    fun verifyApiKey(key: String): Boolean {
+        val trimmed = key.trim()
+        if (trimmed.isEmpty()) return true
+        return runCatching {
+            val raw = Http.get(
+                "$BASE/configuration?api_key=${java.net.URLEncoder.encode(trimmed, "UTF-8")}",
+                timeoutMs = 6_000,
+                strict = true,
+            )
+            JSONObject(raw).has("images")
+        }.getOrDefault(false)
+    }
+
     fun cast(imdbId: String, type: String): List<CastMember> {
-        if (!imdbId.startsWith("tt")) return emptyList()
+        val key = apiKey()
+        if (key.isEmpty() || !imdbId.startsWith("tt")) return emptyList()
         memoryCache[imdbId]?.let { return it }
         return runCatching {
-            val findUrl = "$BASE/find/$imdbId?api_key=$KEY&external_source=imdb_id"
+            val findUrl = "$BASE/find/$imdbId?api_key=$key&external_source=imdb_id"
             val findJson = JSONObject(Http.get(findUrl, keep = true))
             val isMovie = type != "series"
             val primaryKey = if (isMovie) "movie_results" else "tv_results"
@@ -29,7 +59,7 @@ object Tmdb {
                 ?: return emptyList()
             val tmdbId = target.optInt("id").takeIf { it > 0 } ?: return emptyList()
             val mediaType = if (target.has("title")) "movie" else "tv"
-            val creditsUrl = "$BASE/$mediaType/$tmdbId/credits?api_key=$KEY"
+            val creditsUrl = "$BASE/$mediaType/$tmdbId/credits?api_key=$key"
             val creditsJson = JSONObject(Http.get(creditsUrl, keep = true))
 
             val directors = mutableListOf<CastMember>()
@@ -76,20 +106,22 @@ object Tmdb {
      * Resolves credited movie and TV titles for a person from TMDB to filter out search false-positives.
      */
     fun personCredits(personId: Int?, personName: String, isDirector: Boolean): Set<String> {
+        val key = apiKey()
+        if (key.isEmpty()) return emptySet()
         val cacheKey = "${personId ?: personName}_$isDirector".lowercase()
         creditsCache[cacheKey]?.let { return it }
 
         return runCatching {
             var targetId = personId
             if (targetId == null || targetId <= 0) {
-                val searchUrl = "$BASE/search/person?api_key=$KEY&query=${android.net.Uri.encode(personName)}"
+                val searchUrl = "$BASE/search/person?api_key=$key&query=${android.net.Uri.encode(personName)}"
                 val searchJson = JSONObject(Http.get(searchUrl, keep = true))
                 val first = searchJson.optJSONArray("results")?.optJSONObject(0)
                 targetId = first?.optInt("id")?.takeIf { it > 0 }
             }
             if (targetId == null || targetId <= 0) return emptySet()
 
-            val combinedUrl = "$BASE/person/$targetId/combined_credits?api_key=$KEY"
+            val combinedUrl = "$BASE/person/$targetId/combined_credits?api_key=$key"
             val combinedJson = JSONObject(Http.get(combinedUrl, keep = true))
             val set = mutableSetOf<String>()
 
@@ -139,24 +171,32 @@ object Tmdb {
     val region: String get() = java.util.Locale.getDefault().country.ifEmpty { "US" }
 
     /** TMDB's genres for films or shows ("movie" or "tv"), in the TV's language: id to name. */
-    fun genres(media: String): List<Pair<Int, String>> =
-        JSONObject(Http.get("$BASE/genre/$media/list?api_key=$KEY&language=$language", keep = true))
+    fun genres(media: String): List<Pair<Int, String>> {
+        val key = apiKey()
+        if (key.isEmpty()) return emptyList()
+        return JSONObject(Http.get("$BASE/genre/$media/list?api_key=$key&language=$language", keep = true))
             .optJSONArray("genres").objects().map { it.optInt("id") to it.optString("name") }
+    }
 
     /** The streaming services TMDB knows in this country, most watched first: id to name. */
-    fun services(media: String): List<Pair<Int, String>> =
-        JSONObject(Http.get("$BASE/watch/providers/$media?api_key=$KEY&language=$language&watch_region=$region", keep = true))
+    fun services(media: String): List<Pair<Int, String>> {
+        val key = apiKey()
+        if (key.isEmpty()) return emptyList()
+        return JSONObject(Http.get("$BASE/watch/providers/$media?api_key=$key&language=$language&watch_region=$region", keep = true))
             .optJSONArray("results").objects()
             .sortedBy { it.optJSONObject("display_priorities")?.optInt(region, 999) ?: it.optInt("display_priority", 999) }
             // Subscriptions only: rental stores and add-on channels ("Apple TV Store", "… Amazon Channel") aren't a place to browse.
             .filterNot { s -> listOf("Store", "Channel", "Amazon Video", "JustWatch").any { it in s.optString("provider_name") } }
             .take(SERVICES).map { it.optInt("provider_id") to it.optString("provider_name") }
+    }
 
     /** TMDB's languages in the TV's language, sorted by name: code to name. */
     fun languages(): List<Pair<String, String>> {
+        val key = apiKey()
+        if (key.isEmpty()) return emptyList()
         val tag = language
         languagesCache[tag]?.let { return it }
-        return parseLanguages(JSONArray(Http.get("$BASE/configuration/languages?api_key=$KEY&language=$tag", keep = true)))
+        return parseLanguages(JSONArray(Http.get("$BASE/configuration/languages?api_key=$key&language=$tag", keep = true)))
             .also { languagesCache[tag] = it }
     }
 
@@ -167,15 +207,17 @@ object Tmdb {
      * opens, plays and goes to My List like any other; titles without one are left out.
      */
     fun discover(query: DiscoverQuery, page: Int, genreNames: Map<Int, String>): Page {
+        val key = apiKey()
+        if (key.isEmpty()) return Page(emptyList(), 0, true)
         val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-        val answer = JSONObject(Http.get(discoverUrl(query, page, region, language, today, KEY)))
+        val answer = JSONObject(Http.get(discoverUrl(query, page, region, language, today, key)))
         val found = answer.optJSONArray("results").objects()
         val media = query.media
         // ponytail: one external-ids request per title, 8 at a time, kept on disk; ~20 small requests a page.
         val ids = pool.invokeAll(found.map { t ->
             java.util.concurrent.Callable {
                 runCatching {
-                    JSONObject(Http.get("$BASE/$media/${t.optInt("id")}/external_ids?api_key=$KEY", keep = true)).text("imdb_id")
+                    JSONObject(Http.get("$BASE/$media/${t.optInt("id")}/external_ids?api_key=$key", keep = true)).text("imdb_id")
                 }.getOrNull()?.takeIf { it.startsWith("tt") }
             }
         }).map { runCatching { it.get() }.getOrNull() }
@@ -189,11 +231,12 @@ object Tmdb {
      * Fallback recommendations from TMDB when installed Stremio add-ons do not advertise a `similar` catalog.
      */
     fun similar(imdbId: String, type: String): List<Meta> {
-        if (!imdbId.startsWith("tt")) return emptyList()
+        val key = apiKey()
+        if (key.isEmpty() || !imdbId.startsWith("tt")) return emptyList()
         val cacheKey = "${type}_$imdbId"
         similarCache[cacheKey]?.let { return it }
         return runCatching {
-            val findUrl = "$BASE/find/$imdbId?api_key=$KEY&external_source=imdb_id"
+            val findUrl = "$BASE/find/$imdbId?api_key=$key&external_source=imdb_id"
             val findJson = JSONObject(Http.get(findUrl, keep = true))
             val isMovie = type != "series"
             val primaryKey = if (isMovie) "movie_results" else "tv_results"
@@ -203,14 +246,14 @@ object Tmdb {
                 ?: return emptyList()
             val tmdbId = target.optInt("id").takeIf { it > 0 } ?: return emptyList()
             val media = if (target.has("title")) "movie" else "tv"
-            val recUrl = "$BASE/$media/$tmdbId/recommendations?api_key=$KEY&language=$language&page=1"
+            val recUrl = "$BASE/$media/$tmdbId/recommendations?api_key=$key&language=$language&page=1"
             val found = JSONObject(Http.get(recUrl, keep = true)).optJSONArray("results").objects().take(12)
             if (found.isEmpty()) return emptyList()
             val genreNames = runCatching { genres(media).toMap() }.getOrDefault(emptyMap())
             val ids = pool.invokeAll(found.map { t ->
                 java.util.concurrent.Callable {
                     runCatching {
-                        JSONObject(Http.get("$BASE/$media/${t.optInt("id")}/external_ids?api_key=$KEY", keep = true)).text("imdb_id")
+                        JSONObject(Http.get("$BASE/$media/${t.optInt("id")}/external_ids?api_key=$key", keep = true)).text("imdb_id")
                     }.getOrNull()?.takeIf { it.startsWith("tt") }
                 }
             }).map { runCatching { it.get() }.getOrNull() }
@@ -224,8 +267,8 @@ object Tmdb {
 
     private const val MONTH_MS = 30L * 24 * 60 * 60 * 1000
 
-    /** Whether Cinemeta's titles need translating: metadata language is not English. */
-    val translates get() = !language.substringBefore('-').equals("en", ignoreCase = true)
+    /** Whether Cinemeta's titles need translating: metadata language is not English and a TMDB key is configured. */
+    val translates get() = hasApiKey && !language.substringBefore('-').equals("en", ignoreCase = true)
 
     /** Fetches for [offline] reads that found nothing on disk; their own threads, so rows waiting on [pool] don't queue behind. */
     private val warmer = java.util.concurrent.Executors.newFixedThreadPool(2)
@@ -247,14 +290,16 @@ object Tmdb {
 
     /** TMDB's details for a Cinemeta title in the app's language, with its logos in that language. Reads [json] only. */
     private fun details(json: JSONObject, offline: Boolean): Pair<Int, JSONObject>? {
+        val key = apiKey()
+        if (key.isEmpty()) return null
         val series = json.optString("type") == "series"
         val media = if (series) "tv" else "movie"
         val id = json.optInt("moviedb_id").takeIf { it > 0 } ?: run {
             val imdb = json.text("imdb_id") ?: json.text("id")?.takeIf { it.startsWith("tt") } ?: return null
-            answer("$BASE/find/$imdb?api_key=$KEY&external_source=imdb_id", offline)
+            answer("$BASE/find/$imdb?api_key=$key&external_source=imdb_id", offline)
                 ?.optJSONArray(if (series) "tv_results" else "movie_results")?.optJSONObject(0)?.optInt("id")?.takeIf { it > 0 }
         } ?: return null
-        val url = "$BASE/$media/$id?api_key=$KEY&language=$language&append_to_response=images" +
+        val url = "$BASE/$media/$id?api_key=$key&language=$language&append_to_response=images" +
             "&include_image_language=${language.substringBefore('-')}"
         return answer(url, offline)?.let { id to it }
     }
@@ -264,12 +309,14 @@ object Tmdb {
      * genres and title logo; [episodes] adds each season's episode names. Changes [json] in place; what TMDB lacks stays.
      */
     fun translate(json: JSONObject, episodes: Boolean = false, offline: Boolean = false) {
+        val key = apiKey()
+        if (key.isEmpty()) return
         val (id, found) = runCatching { details(json, offline) }.getOrNull() ?: return
         applyTranslation(json, found, language)
         if (!episodes || json.optString("type") != "series") return
         val videos = json.optJSONArray("videos").objects()
         val seasons = videos.map { it.optInt("season") }.filter { it > 0 }.distinct()
-        fun season(s: Int) = answer("$BASE/tv/$id/season/$s?api_key=$KEY&language=$language", offline)
+        fun season(s: Int) = answer("$BASE/tv/$id/season/$s?api_key=$key&language=$language", offline)
         // Disk reads stay on this thread: queued behind TMDB requests on [pool], a saved title would wait on the network.
         val answers = if (offline) seasons.map { it to season(it) }
             else pool.invokeAll(seasons.map { s -> java.util.concurrent.Callable { s to season(s) } }).mapNotNull { runCatching { it.get() }.getOrNull() }
@@ -281,7 +328,7 @@ object Tmdb {
      * stays English this time; its answer is on disk for the row's next load. A per-card fetch would lift that ceiling.
      */
     fun translateAll(titles: List<JSONObject>, offline: Boolean = false, budgetMs: Long = 3_000) {
-        if (titles.isEmpty()) return
+        if (titles.isEmpty() || !hasApiKey) return
         // Disk only: on this thread, so saved rows never wait behind TMDB requests on [pool].
         if (offline) return titles.forEach { json -> runCatching { details(json, true) }.getOrNull()?.let { applyTranslation(json, it.second, language) } }
         // The workers only read; the titles change here, on the caller's thread, once each answer is in.

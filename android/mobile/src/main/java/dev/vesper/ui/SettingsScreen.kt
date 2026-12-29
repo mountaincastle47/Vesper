@@ -92,6 +92,7 @@ fun SettingsScreen(
     var showSubLangsDialog by remember { mutableStateOf(false) }
     var showMetaLangDialog by remember { mutableStateOf(false) }
     var showMdblistDialog by remember { mutableStateOf(false) }
+    var showTmdbDialog by remember { mutableStateOf(false) }
     var checkingUpdate by remember { mutableStateOf(false) }
 
     val appLang = remember(refreshTick) { Settings.appLanguage(context) }
@@ -802,6 +803,13 @@ fun SettingsScreen(
                     else stringResource(R.string.settings_configured),
                     onClick = { showMdblistDialog = true },
                 )
+                HorizontalDivider(color = VesperColors.Outline)
+                SettingValueRow(
+                    title = stringResource(R.string.settings_tmdb_key),
+                    value = if (Settings.tmdbKey(context).isBlank()) stringResource(R.string.settings_not_set)
+                    else stringResource(R.string.settings_configured),
+                    onClick = { showTmdbDialog = true },
+                )
             }
         }
 
@@ -1119,6 +1127,77 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(enabled = !verifying, onClick = { showMdblistDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    if (showTmdbDialog) {
+        var keyText by remember { mutableStateOf(Settings.tmdbKey(context)) }
+        var verifying by remember { mutableStateOf(false) }
+        var verifyError by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { if (!verifying) showTmdbDialog = false },
+            containerColor = VesperColors.Surface,
+            title = { Text(stringResource(R.string.settings_tmdb_key)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = keyText,
+                        onValueChange = {
+                            keyText = it
+                            verifyError = null
+                        },
+                        label = { Text(stringResource(R.string.settings_api_key)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (verifyError != null) {
+                        Text(
+                            text = verifyError ?: "",
+                            color = VesperColors.Error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !verifying,
+                    onClick = {
+                        val trimmed = keyText.trim()
+                        if (trimmed.isEmpty()) {
+                            Settings.setTmdbKey(context, "")
+                            showTmdbDialog = false
+                            refreshTick++
+                            return@TextButton
+                        }
+                        verifying = true
+                        verifyError = null
+                        scope.launch {
+                            val ok = withContext(Dispatchers.IO) {
+                                dev.vesper.Tmdb.verifyApiKey(trimmed)
+                            }
+                            verifying = false
+                            if (ok) {
+                                Settings.setTmdbKey(context, trimmed)
+                                showTmdbDialog = false
+                                refreshTick++
+                            } else {
+                                verifyError = "Invalid TMDB API key"
+                            }
+                        }
+                    },
+                ) {
+                    Text(
+                        text = if (verifying) "Verifying…" else stringResource(R.string.action_save),
+                        color = VesperColors.Tungsten,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !verifying, onClick = { showTmdbDialog = false }) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },

@@ -329,6 +329,8 @@
     <string name="episode_badges_season">मौजूदा सीज़न</string>
     <string name="mdblist_key">MDBList कुंजी</string>
     <string name="mdblist_key_hint">mdblist.com/preferences से आपकी मुफ़्त API कुंजी। Vesper इसका उपयोग केवल Letterboxd रेटिंग के लिए करता है।</string>
+    <string name="tmdb_key">TMDB API कुंजी</string>
+    <string name="tmdb_key_hint">कलाकारों की तस्वीरों, सुझावों और स्थानीय मेटाडेटा के लिए themoviedb.org/settings/api से वैकल्पिक मुफ़्त API कुंजी।</string>
     <string name="key_not_set">सेट नहीं</string>
     <string name="key_set">सेट है</string>
     <string name="phone_entry_scan">इस टीवी वाले Wi-Fi पर फ़ोन से स्कैन करें, फिर वहाँ कुंजी पेस्ट करें।</string>
@@ -595,6 +597,8 @@
     <string name="oled_mode_hint">सभी स्क्रीन पर शुद्ध काला बैकग्राउंड उपयोग करें</string>
     <string name="mdblist_key_verified">MDBList कुंजी सत्यापित और सहेजी गई</string>
     <string name="mdblist_key_invalid">अमान्य MDBList API कुंजी</string>
+    <string name="tmdb_key_verified">TMDB कुंजी सत्यापित और सहेजी गई</string>
+    <string name="tmdb_key_invalid">अमान्य TMDB API कुंजी</string>
     <string name="stream_sort_order">स्ट्रीम चुनने का क्रम</string>
     <string name="stream_sort_order_hint">सटीक शीर्षक और कैश किए गए Debrid को पहले प्राथमिकता देता है, फिर आपकी पसंद से क्रमबद्ध करता है</string>
     <string name="sort_quality_size">कैश, उच्चतम गुणवत्ता, सबसे बड़ा आकार</string>

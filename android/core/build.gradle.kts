@@ -9,8 +9,20 @@ android {
     namespace = "dev.vesper.core"
     compileSdk = 36
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         minSdk = 23
+        val tmdbKey = providers.gradleProperty("TMDB_API_KEY")
+            .orElse(providers.environmentVariable("TMDB_API_KEY"))
+            .orElse("")
+            .get()
+            .trim()
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbKey\"")
     }
 
     compileOptions {

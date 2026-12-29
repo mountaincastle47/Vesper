@@ -329,6 +329,8 @@
     <string name="episode_badges_season">Aktuelle Staffel</string>
     <string name="mdblist_key">MDBList-Schlüssel</string>
     <string name="mdblist_key_hint">Dein kostenloser API-Schlüssel von mdblist.com/preferences. Vesper nutzt ihn nur für Letterboxd-Bewertungen.</string>
+    <string name="tmdb_key">TMDB-API-Schlüssel</string>
+    <string name="tmdb_key_hint">Optionaler kostenloser API-Schlüssel von themoviedb.org/settings/api für Besetzungsfotos, Empfehlungen und lokalisierte Metadaten.</string>
     <string name="key_not_set">Nicht festgelegt</string>
     <string name="key_set">Festgelegt</string>
     <string name="phone_entry_scan">Scanne mit einem Handy im selben WLAN wie dieser Fernseher und füge den Schlüssel dort ein.</string>
@@ -595,6 +597,8 @@
     <string name="oled_mode_hint">Reinen schwarzen Hintergrund auf allen Bildschirmen verwenden</string>
     <string name="mdblist_key_verified">MDBList-Schlüssel überprüft und gespeichert</string>
     <string name="mdblist_key_invalid">Ungültiger MDBList-API-Schlüssel</string>
+    <string name="tmdb_key_verified">TMDB-Schlüssel überprüft und gespeichert</string>
+    <string name="tmdb_key_invalid">Ungültiger TMDB-API-Schlüssel</string>
     <string name="stream_sort_order">Stream-Auswahlreihenfolge</string>
     <string name="stream_sort_order_hint">Bevorzugt genauen Titel und zwischengespeichertes Debrid zuerst und sortiert dann nach Wahl</string>
     <string name="sort_quality_size">Cache, Höchste Qualität, Größte Datei</string>

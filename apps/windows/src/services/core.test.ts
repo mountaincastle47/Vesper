@@ -33,9 +33,11 @@ import {
   DEFAULT_RPDB_KEY,
   DEFAULT_TMDB_KEY,
   filterShownRatings,
+  getDefaultTmdbKey,
   parseLetterboxdFromMdblist,
   parseMdblistRatings,
   resolvePosterWithRatings,
+  setDefaultTmdbKey,
 } from "./metadata";
 import {
   addonSupportsResource,
@@ -976,8 +978,12 @@ describe("Volume HUD & Slider Helpers", () => {
     expect(volumeFillPercent(150, false, 150)).toBe(100);
   });
 
-  it("exports built-in DEFAULT_TMDB_KEY fallback so metadata language works out of the box", () => {
-    expect(DEFAULT_TMDB_KEY.length).toBeGreaterThan(10);
+  it("keeps DEFAULT_TMDB_KEY empty in public source and supports build-time injection", () => {
+    expect(DEFAULT_TMDB_KEY).toBe("");
+    setDefaultTmdbKey("  test-build-key  ");
+    expect(getDefaultTmdbKey()).toBe("test-build-key");
+    setDefaultTmdbKey("");
+    expect(getDefaultTmdbKey()).toBe("");
   });
 });
 

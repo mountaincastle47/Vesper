@@ -334,6 +334,8 @@
     <string name="episode_badges_season">الموسم الحالي</string>
     <string name="mdblist_key">مفتاح MDBList</string>
     <string name="mdblist_key_hint">مفتاح API المجاني من mdblist.com/preferences. يستخدمه Vesper لجلب تقييمات Letterboxd فقط.</string>
+    <string name="tmdb_key">مفتاح TMDB</string>
+    <string name="tmdb_key_hint">مفتاح API مجاني اختياري من themoviedb.org/settings/api لصور طاقم التمثيل والتوصيات والبيانات المترجمة.</string>
     <string name="key_not_set">غير مضبوط</string>
     <string name="key_set">ضبط</string>
     <string name="phone_entry_scan">امسح الرمز بهاتف متصل بشبكة Wi-Fi نفسها، ثم ألصق المفتاح على الهاتف.</string>
@@ -611,6 +613,8 @@
     <string name="oled_mode_hint">استخدام خلفية سوداء خالصة في جميع الشاشات</string>
     <string name="mdblist_key_verified">تم التحقق من مفتاح MDBList وحفظه</string>
     <string name="mdblist_key_invalid">مفتاح MDBList API غير صالح</string>
+    <string name="tmdb_key_verified">تم التحقق من مفتاح TMDB وحفظه</string>
+    <string name="tmdb_key_invalid">مفتاح TMDB API غير صالح</string>
     <string name="stream_sort_order">ترتيب اختيار البث</string>
     <string name="stream_sort_order_hint">يعطي الأولوية للعنوان الدقيق و Debrid المخزن مؤقتًا أولاً ثم يرتب حسب اختيارك</string>
     <string name="sort_quality_size">مخزن مؤقتًا، أعلى جودة، أكبر حجم</string>

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_RPDB_KEY, DEFAULT_TMDB_KEY, resolvePosterWithRatings } from "./metadata";
+import { DEFAULT_RPDB_KEY, DEFAULT_TMDB_KEY, getDefaultTmdbKey, resolvePosterWithRatings, setDefaultTmdbKey } from "./metadata";
 import { pickBestAudioTrackIndex } from "./audioSelector";
 import { callLunaFetch, isWebOS } from "./http";
 import { defaultSettings, normalizeUiScale, sha256HexFallback, UI_SCALE_OPTIONS } from "./profiles";
@@ -418,8 +418,12 @@ describe("Preferred subtitle filtering, priority auto-load, resume & skip logic"
     expect(volumeFillPercent(50, true, 100)).toBe(0);
   });
 
-  it("exports built-in DEFAULT_TMDB_KEY fallback so metadata language works out of the box", () => {
-    expect(DEFAULT_TMDB_KEY.length).toBeGreaterThan(10);
+  it("keeps DEFAULT_TMDB_KEY empty in public source and supports build-time injection", () => {
+    expect(DEFAULT_TMDB_KEY).toBe("");
+    setDefaultTmdbKey("  test-build-key  ");
+    expect(getDefaultTmdbKey()).toBe("test-build-key");
+    setDefaultTmdbKey("");
+    expect(getDefaultTmdbKey()).toBe("");
   });
 });
 

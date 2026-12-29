@@ -330,6 +330,8 @@
     <string name="episode_badges_season">Stagione attuale</string>
     <string name="mdblist_key">Chiave MDBList</string>
     <string name="mdblist_key_hint">La tua chiave API gratuita da mdblist.com/preferences. Vesper la usa solo per le valutazioni Letterboxd.</string>
+    <string name="tmdb_key">Chiave API TMDB</string>
+    <string name="tmdb_key_hint">Chiave API gratuita facoltativa da themoviedb.org/settings/api per foto del cast, consigli e metadati localizzati.</string>
     <string name="key_not_set">Non impostata</string>
     <string name="key_set">Impostata</string>
     <string name="phone_entry_scan">Scansiona con un telefono sulla stessa rete Wi-Fi di questa TV, poi incolla lì la chiave.</string>
@@ -599,6 +601,8 @@
     <string name="oled_mode_hint">Usa sfondo nero puro in tutte le schermate</string>
     <string name="mdblist_key_verified">Chiave MDBList verificata e salvata</string>
     <string name="mdblist_key_invalid">Chiave API MDBList non valida</string>
+    <string name="tmdb_key_verified">Chiave TMDB verificata e salvata</string>
+    <string name="tmdb_key_invalid">Chiave API TMDB non valida</string>
     <string name="stream_sort_order">Ordine di selezione flussi</string>
     <string name="stream_sort_order_hint">Dà priorità a titolo esatto e Debrid in cache, poi ordina secondo la tua scelta</string>
     <string name="sort_quality_size">Cache, Qualità migliore, Dimensione maggiore</string>

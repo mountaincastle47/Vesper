@@ -25,8 +25,12 @@ class MetadataLanguagesTest {
     @Test
     fun tmdbOverrideSwitchesLanguageAndTranslatesFlag() {
         try {
+            Tmdb.setApiKey("")
             Tmdb.setMetadataLanguage("ko-KR")
             assertEquals("ko-KR", Tmdb.language)
+            assertFalse("Without TMDB key, translates degrades gracefully to false", Tmdb.translates)
+
+            Tmdb.setApiKey("test-tmdb-key")
             assertTrue(Tmdb.translates)
 
             Tmdb.setMetadataLanguage("en-US")
@@ -34,6 +38,7 @@ class MetadataLanguagesTest {
             assertFalse(Tmdb.translates)
         } finally {
             Tmdb.setMetadataLanguage("")
+            Tmdb.setApiKey("")
         }
     }
 }

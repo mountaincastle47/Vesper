@@ -475,6 +475,27 @@ class SettingsActivity : Screen() {
                         }
                     }
                 }
+                lateinit var tmdbKeyValue: TextView
+                fun tmdbKeyState() = getString(if (Settings.tmdbKey(this).isEmpty()) R.string.key_not_set else R.string.key_set)
+                tmdbKeyValue = actionRow(getString(R.string.tmdb_key), tmdbKeyState(), getString(R.string.tmdb_key_hint)) {
+                    askOnPhone(R.string.tmdb_key, initial = Settings.tmdbKey(this)) { typed ->
+                        val trimmed = typed.trim()
+                        if (trimmed.isEmpty()) {
+                            Settings.setTmdbKey(this, "")
+                            tmdbKeyValue.text = tmdbKeyState() + "  ›"
+                            return@askOnPhone
+                        }
+                        background({ Tmdb.verifyApiKey(trimmed) }) { res ->
+                            if (res.getOrNull() == true) {
+                                Settings.setTmdbKey(this, trimmed)
+                                tmdbKeyValue.text = tmdbKeyState() + "  ›"
+                                android.widget.Toast.makeText(this, getString(R.string.tmdb_key_verified), android.widget.Toast.LENGTH_SHORT).show()
+                            } else {
+                                android.widget.Toast.makeText(this, getString(R.string.tmdb_key_invalid), android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }
             }
             Group.LANGUAGE -> {
                 appLanguageRow()

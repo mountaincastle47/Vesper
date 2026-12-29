@@ -12,7 +12,7 @@ New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
 $DllTarget = Join-Path $ProjectRoot "libmpv-2.dll"
 if (-not (Test-Path $DllTarget)) {
     Write-Host "[runtime] Fetching latest mpv-dev-x86_64 release from shinchiro/mpv-winbuild-cmake..."
-    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers @{"User-Agent"="AlderWindows"}
+    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers @{"User-Agent"="VesperWindows"}
     $asset = $release.assets | Where-Object { $_.name -match "^mpv-dev-x86_64-\d+.*\.7z$" -and $_.name -notmatch "v3" } | Select-Object -First 1
     if (-not $asset) {
         $asset = $release.assets | Where-Object { $_.name -match "^mpv-dev-x86_64-.*\.7z$" } | Select-Object -First 1

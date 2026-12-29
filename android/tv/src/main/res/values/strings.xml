@@ -334,6 +334,8 @@
     <string name="episode_badges_season">Current season</string>
     <string name="mdblist_key">MDBList key</string>
     <string name="mdblist_key_hint">Your free API key from mdblist.com/preferences. Vesper uses it only to get Letterboxd ratings.</string>
+    <string name="tmdb_key">TMDB API key</string>
+    <string name="tmdb_key_hint">Optional free API key from themoviedb.org/settings/api for cast photos, TMDB recommendations, and localized metadata.</string>
     <string name="key_not_set">Not set</string>
     <string name="key_set">Set</string>
     <string name="phone_entry_scan">Scan with a phone on the same Wi-Fi as this TV, then paste the key there.</string>
@@ -597,6 +599,8 @@
     <string name="oled_mode_hint">Use true black background across screens</string>
     <string name="mdblist_key_verified">MDBList key verified and saved</string>
     <string name="mdblist_key_invalid">Invalid MDBList API key</string>
+    <string name="tmdb_key_verified">TMDB key verified and saved</string>
+    <string name="tmdb_key_invalid">Invalid TMDB API key</string>
     <string name="stream_sort_order">Stream picking order</string>
     <string name="stream_sort_order_hint">Prioritize accurate title and cached debrid first, then sort by your chosen order</string>
     <string name="sort_quality_size">Cached, Highest quality, Largest size</string>
