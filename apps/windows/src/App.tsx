@@ -60,6 +60,7 @@ import {
   FAILOVER_STALL_MS,
   findLowerQualityFallback,
   rankStreams,
+  resolveWindowsPlayableUrl,
 } from "./services/streamsResolver";
 import {
   autoOutroWindowMs,
@@ -188,6 +189,7 @@ export const App: React.FC = () => {
   const outroAutoSkippedRef = useRef(false);
   const hasNextEpisodeRef = useRef<boolean | null>(null);
   const stallTimerRef = useRef<number | undefined>(undefined);
+  const streamStartGenRef = useRef(0);
   const bufferCountRef = useRef(0);
   const bufferTimestampsRef = useRef<number[]>([]);
 
@@ -249,6 +251,9 @@ export const App: React.FC = () => {
       setActiveProfile(next);
       updateProfile(next);
       setProfiles(loadProfiles());
+      if (patch.disableP2P === true) {
+        desktopApi.stopTorrentStream().catch(() => {});
+      }
     },
     [activeProfile]
   );
@@ -259,8 +264,9 @@ export const App: React.FC = () => {
       const target = sess.streams[idx];
       if (!target || !target.url) return;
 
+      const gen = ++streamStartGenRef.current;
       if (stallTimerRef.current) window.clearTimeout(stallTimerRef.current);
-      setFailoverBanner(banner || null);
+      setFailoverBanner(banner || (target.isP2P ? "Connecting to P2P swarm…" : null));
       setLowerQualityOffer(null);
       setNotifySkipText("");
       setNotifySkipHint("");
@@ -287,7 +293,41 @@ export const App: React.FC = () => {
       setTimePos(resumeSecs);
       setDuration(0);
 
-      // 12-second stall / no-picture failover timer (Vesper rule)
+      let playable: { url: string; source: "direct" | "external" | "embedded" };
+      try {
+        playable = await resolveWindowsPlayableUrl(target, {
+          disableP2P: Boolean(activeProfile?.settings.disableP2P),
+          streamingServerUrl: activeProfile?.settings.streamingServerUrl || "http://127.0.0.1:11470",
+          checkExternalServer: (u) => desktopApi.checkStreamingServer(u),
+          startEmbeddedTorrent: (h, fi, tr) =>
+            desktopApi.startTorrentStream(h, fi, tr, Boolean(activeProfile?.settings.disableP2P)),
+          stopEmbeddedTorrent: () => desktopApi.stopTorrentStream(),
+        });
+      } catch (err) {
+        if (streamStartGenRef.current !== gen) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (updated.attempts + 1 < FAILOVER_MAX_TRIES && idx + 1 < updated.streams.length) {
+          const nextIdx = idx + 1;
+          const nextSess = { ...updated, attempts: updated.attempts + 1 };
+          startStreamAt(
+            nextSess,
+            nextIdx,
+            Math.max(timePosRef.current, updated.startSecs),
+            `P2P failed (${msg}) — switching to source ${nextIdx + 1}…`
+          );
+        } else {
+          setFailoverBanner(`Stream failed to start: ${msg}`);
+        }
+        return;
+      }
+
+      if (streamStartGenRef.current !== gen) return;
+      if (playable.source === "embedded" && !banner) {
+        setFailoverBanner(null);
+      }
+
+      // Stall / no-picture failover timer (Vesper rule; longer window for embedded P2P piece warmup)
+      const stallTimeoutMs = playable.source === "embedded" ? 30_000 : FAILOVER_STALL_MS;
       stallTimerRef.current = window.setTimeout(() => {
         const cur = sessionRef.current;
         if (!cur) return;
@@ -303,7 +343,7 @@ export const App: React.FC = () => {
         } else {
           setFailoverBanner("Stream failed to start — click Sources to pick another.");
         }
-      }, FAILOVER_STALL_MS);
+      }, stallTimeoutMs);
 
       const remSub = activeProfile ? getTitleSubLang(activeProfile.id, canonicalTitleKey(updated.item.id, updated.videoId)) : null;
       const remSpeed = activeProfile ? getTitleSpeed(activeProfile.id, canonicalTitleKey(updated.item.id, updated.videoId)) : 1.0;
@@ -321,7 +361,7 @@ export const App: React.FC = () => {
           await mpvApi.setProperty("slang", activeProfile.settings.subLangs);
         }
       }
-      await mpvApi.load(target.url, resumeSecs, updated.title, target.headers);
+      await mpvApi.load(playable.url, resumeSecs, updated.title, target.headers);
       if (Math.abs(remSpeed - 1.0) >= 0.01) {
         await mpvApi.setProperty("speed", String(remSpeed));
       }
@@ -357,7 +397,7 @@ export const App: React.FC = () => {
         });
 
       const hashTask = Promise.race([
-        desktopApi.computeOpenSubtitlesHash(target.url, target.headers).catch(() => null),
+        desktopApi.computeOpenSubtitlesHash(playable.url, target.headers).catch(() => null),
         new Promise<null>((res) => window.setTimeout(() => res(null), 1800)),
       ]);
       hashTask
@@ -641,6 +681,7 @@ export const App: React.FC = () => {
   }, [activeProfile, addons]);
 
   const stopPlayback = useCallback(async (skipSave = false) => {
+    streamStartGenRef.current += 1;
     if (stallTimerRef.current) window.clearTimeout(stallTimerRef.current);
     const savePromise = skipSave ? Promise.resolve() : persistPlaybackProgress(false);
     // Clear player UI immediately so returning to menu is instant
@@ -654,7 +695,11 @@ export const App: React.FC = () => {
     if (activeProfile) {
       desktopApi.setDiscordActivity("Browsing Vesper", activeProfile.name);
     }
-    await Promise.allSettled([savePromise, mpvApi.stop()]);
+    await Promise.allSettled([
+      savePromise,
+      mpvApi.stop(),
+      desktopApi.stopTorrentStream().catch(() => {}),
+    ]);
   }, [activeProfile, persistPlaybackProgress]);
 
   const handleEndOfFile = useCallback(async () => {

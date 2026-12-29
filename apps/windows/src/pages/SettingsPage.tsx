@@ -72,9 +72,10 @@ export const SettingsPage: React.FC<Props> = ({
     desktopApi.getDesktopSettings().then(setDesktop);
     mpvApi.status().then(setMpvStat);
     desktopApi
-      .checkStreamingServer(profile.settings.streamingServerUrl)
-      .then((r) => setServerOk(r.running));
-  }, [profile.settings.streamingServerUrl]);
+      .getP2pStatus(profile.settings.streamingServerUrl, profile.settings.disableP2P)
+      .then((r) => setServerOk(r.external_running))
+      .catch(() => setServerOk(false));
+  }, [profile.settings.streamingServerUrl, profile.settings.disableP2P]);
 
   const updateDesktop = (patch: Partial<DesktopBehaviorSettings>) => {
     const next = { ...desktop, ...patch };
@@ -978,7 +979,7 @@ export const SettingsPage: React.FC<Props> = ({
 
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>Local Streaming Server (for P2P Torrents)</div>
+                <div style={{ fontWeight: 600 }}>P2P Torrent Engine</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
                   Status:{" "}
                   {s.disableP2P
@@ -986,8 +987,8 @@ export const SettingsPage: React.FC<Props> = ({
                     : serverOk === null
                     ? "Checking…"
                     : serverOk
-                    ? "Connected"
-                    : "Not detected on port 11470"}
+                    ? "External Stremio Service connected (preferred)"
+                    : "Built-in Rust P2P Engine ready (zero setup · external server optional)"}
                 </div>
               </div>
               <input

@@ -20,6 +20,33 @@ export interface DesktopBehaviorSettings {
   discordRpc: boolean;
 }
 
+export interface StartedTorrentStream {
+  url: string;
+  info_hash: string;
+  file_idx: number;
+  file_name: string;
+  file_size: number;
+}
+
+export interface TorrentStatus {
+  active: boolean;
+  info_hash: string | null;
+  file_name: string | null;
+  file_size: number;
+  progress_bytes: number;
+  download_speed_mbps: number;
+  peers: number;
+  state: string;
+}
+
+export interface P2pEngineStatus {
+  mode: "disabled" | "external" | "embedded";
+  external_running: boolean;
+  external_url: string;
+  embedded_ready: boolean;
+  active_torrent: TorrentStatus | null;
+}
+
 export const mpvApi = {
   async status(): Promise<MpvStatus> {
     if (!isTauri()) {
@@ -171,6 +198,56 @@ export const desktopApi = {
     if (!isTauri()) return { running: false, base_url: baseUrl || "http://127.0.0.1:11470" };
     return invoke<{ running: boolean; base_url: string }>("check_streaming_server", {
       baseUrl: baseUrl ?? null,
+    });
+  },
+  async startTorrentStream(
+    infoHash: string,
+    fileIdx?: number,
+    trackers?: string[],
+    disableP2P = false
+  ): Promise<StartedTorrentStream> {
+    if (!isTauri()) {
+      throw new Error("Embedded P2P engine is only available in the Windows desktop app");
+    }
+    return invoke<StartedTorrentStream>("start_torrent_stream", {
+      infoHash,
+      fileIdx: typeof fileIdx === "number" ? fileIdx : null,
+      trackers: trackers && trackers.length > 0 ? trackers : null,
+      disableP2p: disableP2P,
+    });
+  },
+  async stopTorrentStream(): Promise<void> {
+    if (!isTauri()) return;
+    await invoke("stop_torrent_stream");
+  },
+  async getTorrentStatus(): Promise<TorrentStatus> {
+    if (!isTauri()) {
+      return {
+        active: false,
+        info_hash: null,
+        file_name: null,
+        file_size: 0,
+        progress_bytes: 0,
+        download_speed_mbps: 0,
+        peers: 0,
+        state: "idle",
+      };
+    }
+    return invoke<TorrentStatus>("get_torrent_status");
+  },
+  async getP2pStatus(baseUrl?: string, disableP2P = false): Promise<P2pEngineStatus> {
+    if (!isTauri()) {
+      return {
+        mode: disableP2P ? "disabled" : "embedded",
+        external_running: false,
+        external_url: baseUrl || "http://127.0.0.1:11470",
+        embedded_ready: !disableP2P,
+        active_torrent: null,
+      };
+    }
+    return invoke<P2pEngineStatus>("get_p2p_status", {
+      baseUrl: baseUrl ?? null,
+      disableP2p: disableP2P,
     });
   },
   async pickMediaFile(): Promise<string | null> {

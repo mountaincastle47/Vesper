@@ -15,6 +15,7 @@ import {
   computeTitleAccuracy,
   findLowerQualityFallback,
   rankStreams,
+  resolveWindowsPlayableUrl,
 } from "./streamsResolver";
 import {
   autoOutroWindowMs,
@@ -1020,5 +1021,110 @@ describe("UI Scale", () => {
     expect(computeEpisodeAccuracy("Slow.Horses.S03E01.2160p", "tt5875444:4:1")).toBe(0);
     expect(computeTitleAccuracy("Slow.Horses.S04E01.2160p", "Slow Horses")).toBe(2);
     expect(computeTitleAccuracy("Completely.Different.Show.S04E01", "Slow Horses")).toBe(0);
+  });
+});
+
+describe("Windows Embedded P2P Resolution & Fallback", () => {
+  const hash = "0123456789abcdef0123456789abcdef01234567";
+
+  it("returns direct HTTP URL immediately and stops any active embedded torrent", async () => {
+    const stopEmbedded = vi.fn().mockResolvedValue(undefined);
+    const checkExt = vi.fn();
+    const startEmb = vi.fn();
+    const res = await resolveWindowsPlayableUrl(
+      {
+        raw: { url: "https://debrid.example/movie.mkv" },
+        url: "https://debrid.example/movie.mkv",
+        isP2P: false,
+        addonName: "Torrentio",
+        release: "Movie.2160p",
+        resolution: 2160,
+        sizeGb: 10,
+        hdr: "HDR10",
+        audio: "Atmos",
+        cached: true,
+        score: 100,
+      } as any,
+      {
+        disableP2P: false,
+        streamingServerUrl: "http://127.0.0.1:11470",
+        checkExternalServer: checkExt,
+        startEmbeddedTorrent: startEmb,
+        stopEmbeddedTorrent: stopEmbedded,
+      }
+    );
+    expect(res).toEqual({ url: "https://debrid.example/movie.mkv", source: "direct" });
+    expect(stopEmbedded).toHaveBeenCalledTimes(1);
+    expect(checkExt).not.toHaveBeenCalled();
+    expect(startEmb).not.toHaveBeenCalled();
+  });
+
+  it("blocks P2P streams when disableP2P is true without touching external or embedded engines", async () => {
+    const checkExt = vi.fn();
+    const startEmb = vi.fn();
+    await expect(
+      resolveWindowsPlayableUrl(
+        {
+          raw: { infoHash: hash, fileIdx: 2 },
+          url: `http://127.0.0.1:11470/${hash}/2`,
+          isP2P: true,
+        } as any,
+        {
+          disableP2P: true,
+          streamingServerUrl: "http://127.0.0.1:11470",
+          checkExternalServer: checkExt,
+          startEmbeddedTorrent: startEmb,
+        }
+      )
+    ).rejects.toThrow(/disabled/i);
+    expect(checkExt).not.toHaveBeenCalled();
+    expect(startEmb).not.toHaveBeenCalled();
+  });
+
+  it("prefers external Stremio Service when it is running", async () => {
+    const checkExt = vi.fn().mockResolvedValue({ running: true });
+    const startEmb = vi.fn();
+    const res = await resolveWindowsPlayableUrl(
+      {
+        raw: { infoHash: hash, fileIdx: 1 },
+        url: `http://127.0.0.1:11470/${hash}/1`,
+        isP2P: true,
+      } as any,
+      {
+        disableP2P: false,
+        streamingServerUrl: "http://127.0.0.1:11470",
+        checkExternalServer: checkExt,
+        startEmbeddedTorrent: startEmb,
+      }
+    );
+    expect(res).toEqual({ url: `http://127.0.0.1:11470/${hash}/1`, source: "external" });
+    expect(startEmb).not.toHaveBeenCalled();
+  });
+
+  it("falls back to embedded Rust librqbit engine when external server is offline", async () => {
+    const checkExt = vi.fn().mockResolvedValue({ running: false });
+    const startEmb = vi.fn().mockResolvedValue({ url: "http://127.0.0.1:54321/stream/t1" });
+    const res = await resolveWindowsPlayableUrl(
+      {
+        raw: {
+          infoHash: hash,
+          fileIdx: 3,
+          sources: ["tracker:udp://tracker.example:80", "dht:abc", "https://t.example/announce"],
+        },
+        url: `http://127.0.0.1:11470/${hash}/3`,
+        isP2P: true,
+      } as any,
+      {
+        disableP2P: false,
+        streamingServerUrl: "http://127.0.0.1:11470",
+        checkExternalServer: checkExt,
+        startEmbeddedTorrent: startEmb,
+      }
+    );
+    expect(res).toEqual({ url: "http://127.0.0.1:54321/stream/t1", source: "embedded" });
+    expect(startEmb).toHaveBeenCalledWith(hash, 3, [
+      "tracker:udp://tracker.example:80",
+      "https://t.example/announce",
+    ]);
   });
 });

@@ -4,10 +4,12 @@ mod mpv_engine;
 mod settings_ini;
 mod smi;
 mod stremio_proxy;
+mod torrent_engine;
 
 use discord_rpc::DiscordState;
 use mpv_engine::MpvEngine;
 use settings_ini::AppBehaviorState;
+use torrent_engine::TorrentEngine;
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -125,6 +127,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .manage(Arc::new(MpvEngine::new()))
+        .manage(Arc::new(TorrentEngine::new()))
         .manage(discord_state)
         .manage(behavior)
         .manage(PipState {
@@ -148,6 +151,10 @@ pub fn run() {
             discord_rpc::discord_set_enabled,
             stremio_proxy::http_fetch,
             stremio_proxy::check_streaming_server,
+            torrent_engine::start_torrent_stream,
+            torrent_engine::stop_torrent_stream,
+            torrent_engine::get_torrent_status,
+            torrent_engine::get_p2p_status,
             settings_ini::get_desktop_settings,
             settings_ini::save_desktop_settings,
             settings_ini::open_portable_config,
@@ -217,6 +224,7 @@ pub fn run() {
                         });
                     }
                     "quit" => {
+                        app.state::<Arc<TorrentEngine>>().shutdown_and_cleanup();
                         app.state::<Arc<MpvEngine>>().shutdown();
                         app.exit(0);
                     }
@@ -275,6 +283,7 @@ pub fn run() {
                         api.prevent_close();
                         let _ = window.hide();
                     } else {
+                        app.state::<Arc<TorrentEngine>>().shutdown_and_cleanup();
                         app.state::<Arc<MpvEngine>>().shutdown();
                     }
                 }

@@ -53,3 +53,64 @@ export function rankStreams(
     blockNonHttp: Boolean(options?.disableP2P),
   });
 }
+
+export async function resolveWindowsPlayableUrl(
+  stream: RankedStream,
+  opts: {
+    disableP2P: boolean;
+    streamingServerUrl: string;
+    checkExternalServer: (baseUrl: string) => Promise<{ running: boolean }>;
+    startEmbeddedTorrent: (
+      infoHashOrMagnet: string,
+      fileIdx?: number,
+      trackers?: string[]
+    ) => Promise<{ url: string }>;
+    stopEmbeddedTorrent?: () => Promise<void>;
+  }
+): Promise<{ url: string; source: "direct" | "external" | "embedded" }> {
+  if (!stream.isP2P) {
+    if (!stream.url) throw new Error("Stream has no playable URL");
+    if (opts.stopEmbeddedTorrent) {
+      await opts.stopEmbeddedTorrent().catch(() => {});
+    }
+    return { url: stream.url, source: "direct" };
+  }
+
+  if (opts.disableP2P) {
+    throw new Error("P2P streaming is disabled in Vesper settings");
+  }
+
+  const external = await opts
+    .checkExternalServer(opts.streamingServerUrl)
+    .catch(() => ({ running: false }));
+  if (external.running && stream.url) {
+    return { url: stream.url, source: "external" };
+  }
+
+  const infoHashOrMagnet =
+    stream.raw.infoHash?.trim() ||
+    (stream.raw.url && stream.raw.url.trim().toLowerCase().startsWith("magnet:")
+      ? stream.raw.url.trim()
+      : "");
+  if (!infoHashOrMagnet) {
+    throw new Error("Torrent stream is missing infoHash / magnet URI");
+  }
+
+  const trackers = Array.isArray(stream.raw.sources)
+    ? stream.raw.sources.filter(
+        (s) =>
+          typeof s === "string" &&
+          (s.startsWith("tracker:") ||
+            s.startsWith("udp://") ||
+            s.startsWith("http://") ||
+            s.startsWith("https://"))
+      )
+    : [];
+
+  const started = await opts.startEmbeddedTorrent(
+    infoHashOrMagnet,
+    typeof stream.raw.fileIdx === "number" ? stream.raw.fileIdx : undefined,
+    trackers
+  );
+  return { url: started.url, source: "embedded" };
+}
