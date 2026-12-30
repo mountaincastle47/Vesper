@@ -358,31 +358,60 @@ export const PlayerOverlay: React.FC<Props> = React.memo(({
           onSkipActiveMarker();
           e.preventDefault();
         }
-      } else if (!hudVisible && (dir === "left" || dir === "right")) {
-        // Hidden HUD: Left/Right seeks immediately
+        return;
+      }
+
+      const isDirectPlaybackFocus = () => {
+        const ae = document.activeElement as HTMLElement | null;
+        if (!ae || ae === document.body || ae === document.documentElement) return true;
+        if (ae.classList.contains("player-root") || ae.classList.contains("player-video")) return true;
+        if (ae.classList.contains("primary-play-btn") || ae.classList.contains("progress-track")) return true;
+        return false;
+      };
+
+      if (dir === "left" || dir === "right") {
+        // Straightforward controls like Android TV: Left/Right seek -10/+10 immediately unless browsing secondary buttons
+        if (!hudVisible || isDirectPlaybackFocus()) {
+          wakeHud();
+          onSeek(dir === "left" ? Math.max(0, timePos - 10) : Math.min(duration || timePos + 10, timePos + 10));
+          e.preventDefault();
+          return;
+        }
         wakeHud();
-        onSeek(dir === "left" ? Math.max(0, timePos - 10) : Math.min(duration || timePos + 10, timePos + 10));
-        e.preventDefault();
-      } else if (!hudVisible && (dir === "up" || dir === "down")) {
-        // Hidden HUD: Up/Down wakes HUD and focuses Play/Pause button
-        wakeHud();
-        window.setTimeout(() => {
-          const playBtn = document.querySelector(".primary-play-btn") as HTMLElement | null;
-          if (playBtn) playBtn.focus();
-        }, 30);
-        e.preventDefault();
-      } else if (!hudVisible && (e.key === "Enter" || e.keyCode === WEBOS_KEY.ENTER)) {
-        if (notifySkipText) {
+        return;
+      }
+
+      if (e.key === "Enter" || e.keyCode === WEBOS_KEY.ENTER) {
+        if (notifySkipText && (!hudVisible || isDirectPlaybackFocus())) {
           onSkipActiveMarker();
-        } else if (showNextEpCard && onPlayNextEpisode) {
+          e.preventDefault();
+          return;
+        }
+        if (showNextEpCard && onPlayNextEpisode && (!hudVisible || isDirectPlaybackFocus())) {
           onPlayNextEpisode();
-        } else {
+          e.preventDefault();
+          return;
+        }
+        if (!hudVisible || isDirectPlaybackFocus()) {
+          // Straightforward controls: OK/Enter pauses/resumes immediately without needing to press Down first!
           wakeHud();
           onTogglePause();
+          e.preventDefault();
+          return;
+        }
+      }
+
+      if (!hudVisible && (dir === "up" || dir === "down")) {
+        // Hidden HUD: Down wakes HUD and focuses Play/Pause button (Up wakes HUD cleanly)
+        wakeHud();
+        if (dir === "down") {
+          window.setTimeout(() => {
+            const playBtn = document.querySelector(".primary-play-btn") as HTMLElement | null;
+            if (playBtn) playBtn.focus();
+          }, 30);
         }
         e.preventDefault();
       } else if (hudVisible && dir) {
-        // Visible HUD: let global spatial D-pad navigate between HUD buttons cleanly
         wakeHud();
       }
     };
@@ -457,8 +486,12 @@ export const PlayerOverlay: React.FC<Props> = React.memo(({
     <div
       className="player-root"
       onMouseMove={wakeHud}
-      onClick={() => {
+      onClick={(e) => {
         if (drawer !== "none") return;
+        const target = e.target as HTMLElement | null;
+        if (target && (target.classList.contains("player-video") || target.classList.contains("player-root"))) {
+          onTogglePause();
+        }
         wakeHud();
       }}
     >

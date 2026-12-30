@@ -63,48 +63,109 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+function pointInPoly(px, py, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i][0], yi = poly[i][1];
+    const xj = poly[j][0], yj = poly[j][1];
+    const intersect = (yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function makeMarkPolys(cx, cy, s) {
+  const leftArm = [
+    [cx - 0.34 * s, cy - 0.30 * s],
+    [cx - 0.175 * s, cy - 0.30 * s],
+    [cx, cy + 0.16 * s],
+    [cx, cy + 0.36 * s],
+    [cx - 0.068 * s, cy + 0.36 * s],
+  ];
+  const rightArm = [
+    [cx + 0.34 * s, cy - 0.30 * s],
+    [cx + 0.175 * s, cy - 0.30 * s],
+    [cx, cy + 0.16 * s],
+    [cx, cy + 0.36 * s],
+    [cx + 0.068 * s, cy + 0.36 * s],
+  ];
+  const starCy = cy - 0.20 * s;
+  const srOut = 0.095 * s;
+  const srIn = 0.028 * s;
+  const star = [];
+  for (let k = 0; k < 8; k++) {
+    const ang = -Math.PI / 2 + (k * Math.PI) / 4;
+    const r = k % 2 === 0 ? srOut : srIn;
+    star.push([cx + Math.cos(ang) * r, starCy + Math.sin(ang) * r]);
+  }
+  return { leftArm, rightArm, star, starCy };
+}
+
 function drawVesperLogo(width, height, scale) {
   const buf = Buffer.alloc(width * height * 4);
   const cx = width * 0.5;
-  const cy = height * 0.5;
-  const glowR = Math.min(width, height) * 0.58;
+  const cy = height * 0.52;
+  const glowR = Math.min(width, height) * 0.62;
+  const { leftArm, rightArm, star, starCy } = makeMarkPolys(cx, cy, scale);
+  const topY = cy - 0.30 * scale;
+  const spanY = Math.max(1, 0.66 * scale);
+  const starGlowR = Math.max(4, 0.18 * scale);
 
-  // Geometric Vesper "V" emblem — warm tungsten (#F2D3A4) on obsidian (#0E0C0A)
-  const s = scale;
-  const topY = cy - 0.30 * s;
-  const botY = cy + 0.32 * s;
-  const leftX = cx - 0.27 * s;
-  const rightX = cx + 0.27 * s;
-  const stroke = Math.max(1.8, 0.068 * s);
-
-  // Subtle evening star dot above the V
-  const dotY = cy - 0.22 * s;
-  const dotR = Math.max(1.5, 0.045 * s);
+  // 2x2 supersampling for crisp anti-aliased edges
+  const samples = [
+    [-0.25, -0.25],
+    [0.25, -0.25],
+    [-0.25, 0.25],
+    [0.25, 0.25],
+  ];
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const idx = (y * width + x) * 4;
-      const distC = Math.hypot(x - cx, y - cy);
+      const distC = Math.hypot(x - cx, y - cy * 0.92);
       const glow = Math.max(0, 1 - distC / glowR);
       const gf = glow * glow;
 
-      // Obsidian #0E0C0A base + warm tungsten ambient glow
-      let r = 14 + gf * 38;
-      let g = 12 + gf * 28;
-      let b = 10 + gf * 16;
+      const dStar = Math.hypot(x - cx, y - starCy);
+      const sg = Math.max(0, 1 - dStar / starGlowR);
+      const sgf = sg * sg * 0.32;
 
-      const d1 = distToSegment(x, y, leftX, topY, cx, botY);
-      const d2 = distToSegment(x, y, rightX, topY, cx, botY);
-      const dv = Math.min(d1, d2);
-      const aV = 1 - smoothstep(stroke * 0.72, stroke * 1.12, dv);
-      const dDot = Math.hypot(x - cx, y - dotY);
-      const aDot = 1 - smoothstep(dotR * 0.65, dotR * 1.15, dDot);
+      let r = 14 + gf * 24 + sgf * 230;
+      let g = 12 + gf * 18 + sgf * 205;
+      let b = 10 + gf * 11 + sgf * 165;
 
-      const alpha = Math.max(aV, aDot);
+      let hitLeft = 0;
+      let hitRight = 0;
+      let hitStar = 0;
+      for (let i = 0; i < samples.length; i++) {
+        const sx = x + 0.5 + samples[i][0];
+        const sy = y + 0.5 + samples[i][1];
+        if (pointInPoly(sx, sy, leftArm)) hitLeft++;
+        if (pointInPoly(sx, sy, rightArm)) hitRight++;
+        if (pointInPoly(sx, sy, star)) hitStar++;
+      }
+
+      const alpha = Math.min(1, (hitLeft + hitRight + hitStar) / 4);
       if (alpha > 0) {
-        r = r * (1 - alpha) + 242 * alpha;
-        g = g * (1 - alpha) + 211 * alpha;
-        b = b * (1 - alpha) + 164 * alpha;
+        const t = Math.max(0, Math.min(1, (y - topY) / spanY));
+        // Warm tungsten-gold vertical gradient (#FAE8C6 -> #E8C284 -> #B68446)
+        let gr, gg, gb;
+        if (t < 0.5) {
+          const u = t * 2;
+          gr = 250 + (232 - 250) * u;
+          gg = 232 + (194 - 232) * u;
+          gb = 198 + (132 - 198) * u;
+        } else {
+          const u = (t - 0.5) * 2;
+          gr = 232 + (182 - 232) * u;
+          gg = 194 + (132 - 194) * u;
+          gb = 132 + (70 - 132) * u;
+        }
+        // Subtle bevel brightness difference between left/right arms
+        const bevel = hitLeft > hitRight ? 12 : hitRight > hitLeft ? -10 : 0;
+        r = r * (1 - alpha) + Math.min(255, Math.max(0, gr + bevel)) * alpha;
+        g = g * (1 - alpha) + Math.min(255, Math.max(0, gg + bevel * 0.85)) * alpha;
+        b = b * (1 - alpha) + Math.min(255, Math.max(0, gb + bevel * 0.65)) * alpha;
       }
 
       buf[idx] = Math.round(Math.max(0, Math.min(255, r)));
@@ -117,9 +178,16 @@ function drawVesperLogo(width, height, scale) {
   return encodePng(width, height, buf);
 }
 
-fs.writeFileSync(path.join(outDir, "icon.png"), drawVesperLogo(80, 80, 72));
-fs.writeFileSync(path.join(outDir, "largeIcon.png"), drawVesperLogo(130, 130, 118));
-fs.writeFileSync(path.join(outDir, "splashBackground.png"), drawVesperLogo(1920, 1080, 260));
+const forceRegen = process.argv.includes("--force");
+if (forceRegen || !fs.existsSync(path.join(outDir, "icon.png"))) {
+  fs.writeFileSync(path.join(outDir, "icon.png"), drawVesperLogo(80, 80, 68));
+}
+if (forceRegen || !fs.existsSync(path.join(outDir, "largeIcon.png"))) {
+  fs.writeFileSync(path.join(outDir, "largeIcon.png"), drawVesperLogo(130, 130, 110));
+}
+if (forceRegen || !fs.existsSync(path.join(outDir, "splashBackground.png"))) {
+  fs.writeFileSync(path.join(outDir, "splashBackground.png"), drawVesperLogo(1920, 1080, 320));
+}
 console.log("Generated Vesper webos/icon.png (80x80), webos/largeIcon.png (130x130), webos/splashBackground.png (1920x1080)");
 
 // Also generate Windows PNG/ICO if requested via --win-icons

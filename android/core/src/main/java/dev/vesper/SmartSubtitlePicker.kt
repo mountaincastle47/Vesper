@@ -462,12 +462,10 @@ object SmartSubtitlePicker {
     fun validateTargetScript(text: String, lang: String?): Boolean {
         if (lang.isNullOrBlank()) return true
         val base = lang.trim().lowercase(Locale.US).split('-', '_').first()
-        val letters = text.count { it.isLetter() }
-        if (letters < 12) return true
         val rangeCheck: (Char) -> Boolean = when (base) {
-            "ko", "kor", "korean" -> { c -> c in '\uAC00'..'\uD7A3' || c in '\u3131'..'\u318E' }
+            "ko", "kor", "korean" -> { c -> c in '\uAC00'..'\uD7A3' || c in '\u1100'..'\u11FF' || c in '\u3130'..'\u318E' }
             "ja", "jpn", "japanese" -> { c -> c in '\u3040'..'\u30FF' || c in '\u4E00'..'\u9FFF' }
-            "zh", "zho", "chi", "chinese", "chs", "cht" -> { c -> c in '\u4E00'..'\u9FFF' }
+            "zh", "zho", "chi", "chinese", "chs", "cht" -> { c -> c in '\u4E00'..'\u9FFF' || c in '\u3400'..'\u4DBF' }
             "ru", "rus", "uk", "ukr", "bg" -> { c -> c in '\u0400'..'\u04FF' }
             "ar", "ara", "fa", "per" -> { c -> c in '\u0600'..'\u06FF' }
             "th", "tha" -> { c -> c in '\u0E00'..'\u0E7F' }
@@ -475,7 +473,14 @@ object SmartSubtitlePicker {
             "el", "gre", "ell" -> { c -> c in '\u0370'..'\u03FF' }
             else -> return true
         }
-        return text.count(rangeCheck) >= 5
+        val cleaned = text
+            .replace(Regex("<[^>]+>"), " ")
+            .replace(Regex("\\{[^}]*\\}"), " ")
+            .take(4000)
+        val letters = cleaned.count { it.isLetter() }
+        if (letters < 12) return true
+        val targetCount = cleaned.count(rangeCheck)
+        return targetCount >= 5 && targetCount * 5 >= letters
     }
 
     fun verifyAndPrepare(

@@ -957,6 +957,38 @@ describe("No-Base-Subtitle Auto-Sync (Tier 1C Consensus + Tier 2 Audio-VAD)", ()
         "ko"
       )
     ).toBe(true);
+    expect(
+      validateTargetScript(
+        "1\n00:00:01,000 --> 00:00:03,000\n今天天气非常好，我们一起去看电影吧朋友。\n",
+        "ko"
+      )
+    ).toBe(false);
+  });
+
+  it("keeps CP949 Korean bytes with stray invalid byte as Hangul rather than GB18030 Chinese", () => {
+    // EUC-KR/CP949 bytes for "안녕하세요 반갑습니다" followed by stray invalid 0xFF
+    const bytes = new Uint8Array([
+      0xbe, 0xc8, 0xb3, 0xe7, 0xc7, 0xcf, 0xbc, 0xbc, 0xbf, 0xe4,
+      0x20,
+      0xb9, 0xdd, 0xb0, 0xa9, 0xbd, 0xc0, 0xb4, 0xcf, 0xb4, 0xd9,
+      0xff,
+    ]);
+    const decoded = decodeSubtitleBytes(bytes, "ko");
+    expect(decoded).toContain("안녕");
+    expect(validateTargetScript(decoded, "ko")).toBe(true);
+  });
+
+  it("filterLanguageGroupsToPreferred keeps both English and Korean when user sets eng,en,kor,ko", () => {
+    const groups = groupSubtitlesByLanguage(
+      [
+        { id: "1", url: "https://example.com/en.srt", lang: "eng", addonName: "OpenSubtitles" },
+        { id: "2", url: "https://example.com/ko.srt", lang: "kor", addonName: "OpenSubtitles" },
+        { id: "3", url: "https://example.com/fr.srt", lang: "fre", addonName: "OpenSubtitles" },
+      ],
+      "eng,en,kor,ko"
+    );
+    const filtered = filterLanguageGroupsToPreferred(groups, "eng,en,kor,ko", "kor");
+    expect(filtered.map((g) => g.code)).toEqual(["en", "ko"]);
   });
 
   it("delegates episode and title accuracy to @vesper/core/ranking", () => {

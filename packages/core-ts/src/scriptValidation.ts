@@ -27,6 +27,9 @@ function getScriptRegex(baseLang: string): RegExp | null {
   }
 }
 
+const ANY_LETTER_RE =
+  /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF\u0590-\u05FF\u0600-\u06FF\u0E00-\u0E7F\u1100-\u11FF\u3040-\u30FF\u3130-\u318F\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF]/;
+
 export function validateTargetScript(content: string, lang?: string | null): boolean {
   if (!lang) return true;
   const base = lang.trim().toLowerCase().split(/[-_]/)[0];
@@ -48,7 +51,7 @@ export function validateTargetScript(content: string, lang?: string | null): boo
     if (targetRe.test(ch)) {
       targetCount++;
       totalLetters++;
-    } else if (/[A-Za-z]/.test(ch)) {
+    } else if (ANY_LETTER_RE.test(ch)) {
       totalLetters++;
     }
   }

@@ -23,22 +23,36 @@ object SubtitleFiles {
 
     /** Blocks on the network: off the main thread. */
     fun prepare(dir: File, sub: Subtitle): Ready {
-        val name = "sub3-" + java.security.MessageDigest.getInstance("SHA-256").digest(sub.url.toByteArray())
+        val name = "sub4-" + java.security.MessageDigest.getInstance("SHA-256").digest(sub.url.toByteArray())
             .joinToString("") { "%02x".format(it) }.take(32)
-        File(dir, "$name.txt").takeIf { it.exists() }?.let { it.setLastModified(System.currentTimeMillis()); return Ready(it, mimeOf(it.readText())) }
+        File(dir, "$name.txt").takeIf { it.exists() }?.let { cached ->
+            val cachedText = cached.readText()
+            if (SmartSubtitlePicker.validateTargetScript(cachedText, sub.lang)) {
+                cached.setLastModified(System.currentTimeMillis())
+                return Ready(cached, mimeOf(cachedText))
+            }
+            cached.delete()
+        }
         val (rawUrl, sencHint) = SubtitleDecoder.rawSubtitleUrl(sub.url)
         val rawBytes = if (rawUrl != sub.url) {
             runCatching { Http.bytes(rawUrl, strict = true) }.getOrElse { Http.bytes(sub.url, strict = true) }
         } else {
             Http.bytes(sub.url, strict = true)
         }
-        val decoded = decode(unpack(rawBytes), sub.lang, sencHint)
+        val rawDecoded = decode(unpack(rawBytes), sub.lang, sencHint)
+        val decoded = if (SmiConverter.isSmi(rawDecoded)) SmiConverter.toSrt(rawDecoded) else rawDecoded
         val mime = mimeOf(decoded)
         val text = if (mime == MimeTypes.TEXT_SSA) decoded else sanitizeSrtVtt(decoded, mime == MimeTypes.TEXT_VTT)
+        if (!SmartSubtitlePicker.validateTargetScript(text, sub.lang)) {
+            throw IllegalArgumentException("Subtitle script mismatch for ${sub.lang}")
+        }
         dir.mkdirs()
         // Files not used for a week go; a new one is written whole, then named, so a cut write is never served.
         val weekAgo = System.currentTimeMillis() - 7 * 24 * 3600_000L
-        dir.listFiles()?.filter { (it.name.startsWith("sub-") || it.name.startsWith("sub2-") || it.name.startsWith("sub3-")) && it.lastModified() < weekAgo }?.forEach { it.delete() }
+        dir.listFiles()?.filter {
+            (it.name.startsWith("sub-") || it.name.startsWith("sub2-") || it.name.startsWith("sub3-") || it.name.startsWith("sub4-")) &&
+                it.lastModified() < weekAgo
+        }?.forEach { it.delete() }
         val file = File(dir, "$name.txt")
         File.createTempFile(name, ".tmp", dir).apply { writeText(text); if (!renameTo(file)) { delete(); error("subtitle not saved") } }
         return Ready(file, mime)

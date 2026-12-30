@@ -328,7 +328,7 @@ internal fun PlayerActivity.openOptions() {
     fun updateAllTimingHeaders() {
         val eff = effectiveDelay()
         val label = timing(eff)
-        val statusSuffix = if (liveAutoSyncer.hasExternalSub && liveAutoSyncer.statusText.isNotBlank()) " Â· ${liveAutoSyncer.statusText}" else ""
+        val statusSuffix = if (liveAutoSyncer.hasExternalSub && liveAutoSyncer.statusText.isNotBlank()) " \u00B7 ${liveAutoSyncer.statusText}" else ""
         syncTimingHeader?.text = (getString(R.string.subtitle_timing_heading, label) + statusSuffix).uppercase()
         quickTimingValue?.text = label
         timingResetPills.forEach { it.setTextColor(if (eff != 0L) TUNGSTEN else TEXT_3) }
@@ -613,7 +613,7 @@ internal fun PlayerActivity.openOptions() {
         val timingCardButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            val minus = timingPill("âˆ’ 0.25s") { adjustTiming(-250L) }
+            val minus = timingPill("\u2212 0.25s") { adjustTiming(-250L) }
             val reset = timingPill(timing(subDelay), isReset = true) { resetTiming() }.also { quickTimingValue = it }
             val plus = timingPill("+ 0.25s") { adjustTiming(+250L) }
             val onUpToLastTrack = View.OnKeyListener { _, keyCode, event ->
@@ -722,10 +722,17 @@ internal fun PlayerActivity.openOptions() {
 
             val i = subChoices.indexOfFirst { it.id == track.id }
             if (i < 0) return
-            selectedAddonLangCode = null
             deactivateExternalSubtitle()
             val p = player.trackSelectionParameters.buildUpon()
             val lang = if (i == 0) "" else subs[i - 1].getTrackFormat(0).language
+            if (i == 0) {
+                selectedAddonLangCode = null
+                triedAddonSubUrls.clear()
+            } else {
+                val norm = lang?.takeIf { it.isNotBlank() }?.let { SmartSubtitlePicker.normalizeLang(it).first }
+                if (norm != selectedAddonLangCode) triedAddonSubUrls.clear()
+                selectedAddonLangCode = norm
+            }
             remember(lang, addonFile = false,
                 pick = if (i == 0) "" else "file:" + subs[i - 1].getTrackFormat(0).id.orEmpty())
             if (i != 0) {
@@ -949,9 +956,9 @@ internal fun PlayerActivity.openOptions() {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
         val pills = listOf(
-            timingPill("âˆ’ 0.5s") { adjustTiming(-500L) },
-            timingPill("âˆ’ 0.25s") { adjustTiming(-250L) },
-            timingPill("âˆ’ 0.1s") { adjustTiming(-100L) }
+            timingPill("\u2212 0.5s") { adjustTiming(-500L) },
+            timingPill("\u2212 0.25s") { adjustTiming(-250L) },
+            timingPill("\u2212 0.1s") { adjustTiming(-100L) }
         )
         pills.forEachIndexed { idx, pill ->
             pill.setOnKeyListener { _, keyCode, event ->

@@ -102,7 +102,9 @@ object SubtitleDecoder {
         )
         return when (base) {
             "ko" -> Profile(
-                mapOf(Script.HANGUL to 1.0, Script.HAN to 0.4),
+                // Strictly Hangul only: scoring Han positively lets GB18030/GBK/Big5
+                // mis-decode CP949 byte pairs into solid Chinese characters.
+                mapOf(Script.HANGUL to 1.0),
                 "이다는의에을를가고아니그하지요나도서어",
                 listOf("x-windows-949", "windows-949", "EUC-KR"),
             )
@@ -256,11 +258,15 @@ object SubtitleDecoder {
         var odd = 0
         for (i in 0 until n) if (bytes[i].toInt() == 0) { if (i % 2 == 0) even++ else odd++ }
         val half = n / 2
-        return when {
-            odd >= half * 0.3 && even == 0 -> String(bytes, Charsets.UTF_16LE)
-            even >= half * 0.3 && odd == 0 -> String(bytes, Charsets.UTF_16BE)
-            else -> null
+        val candidate = when {
+            odd >= half * 0.35 && even == 0 -> String(bytes, Charsets.UTF_16LE)
+            even >= half * 0.35 && odd == 0 -> String(bytes, Charsets.UTF_16BE)
+            else -> return null
         }
+        val lower = candidate.lowercase()
+        val looksLikeSubtitle = "-->" in lower || "<sync" in lower || "sami" in lower || "webvtt" in lower ||
+            lower.count { it in '0'..'9' || it == ':' || it == '\n' } >= 4
+        return candidate.takeIf { looksLikeSubtitle }
     }
 
     fun strictUtf8(bytes: ByteArray): String? = try {
@@ -316,10 +322,28 @@ object SubtitleDecoder {
         val hinted = profile?.charsets ?: emptyList()
         val first = if (hinted.isNotEmpty()) best(hinted) else null
         if (first != null && first.third.score >= 0.0 && cleanRatio(first.second, first.third)) return first.first to first.second
+        // Guard Korean subtitles with a few stray unmapped bytes against falling through to GB18030/GBK Chinese
+        if (first != null && profile?.scripts?.keys == setOf(Script.HANGUL) && isHangulDominant(first.second)) {
+            return first.first to first.second
+        }
         val rest = best(if (profile == null) fallbacks else western + fallbacks)
         val winner = listOfNotNull(first, rest).maxByOrNull { it.third.score }
             ?: return Charsets.ISO_8859_1 to String(bytes, Charsets.ISO_8859_1)
         return winner.first to winner.second
+    }
+
+    private fun isHangulDominant(text: String): Boolean {
+        var hangul = 0
+        var otherNonAscii = 0
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            i += Character.charCount(cp)
+            if (cp >= 0x80 && Character.isLetter(cp)) {
+                if (scriptOf(cp) == Script.HANGUL) hangul++ else otherNonAscii++
+            }
+        }
+        return hangul >= 4 && hangul * 2 >= (hangul + otherNonAscii)
     }
 
     private fun cleanRatio(text: String, sr: ScoreResult): Boolean {

@@ -321,8 +321,8 @@ internal fun PlayerActivity.pickBestSubtitleForLanguage(
                 subPickerStatusState = getString(R.string.player_sub_none_verified)
             } else {
                 triedSubUrlsState = skipUrls + picked.sourceUrl
-                val syncTag = picked.resyncNote?.let { " Â· $it" }.orEmpty()
-                subPickerStatusState = "${group.name} Â· ${picked.subtitle.addon} (${picked.cueCount})$syncTag"
+                val syncTag = picked.resyncNote?.let { " \u00B7 $it" }.orEmpty()
+                subPickerStatusState = "${group.name} \u00B7 ${picked.subtitle.addon} (${picked.cueCount})$syncTag"
                 activateExternalSubtitle(picked.subtitle, picked.content)
             }
         }
@@ -541,12 +541,12 @@ internal fun PlayerActivity.parseIntroDbMarkers(raw: String): List<Marker> = run
 internal fun PlayerActivity.buildEpisodeLabel(videoId: String, videos: List<Video>, fallback: String?): String? {
     val ep = videos.firstOrNull { it.id == videoId }
     if (ep != null) {
-        return if (ep.title.isNotBlank()) "S${ep.season} Â· E${ep.episode} â€” ${ep.title}"
-        else "S${ep.season} Â· E${ep.episode}"
+        return if (ep.title.isNotBlank()) "S${ep.season} \u00B7 E${ep.episode} \u2014 ${ep.title}"
+        else "S${ep.season} \u00B7 E${ep.episode}"
     }
     if (!fallback.isNullOrBlank()) return fallback
     val nums = episodeNumbers(videoId) ?: return null
-    return "S${nums.first} Â· E${nums.second}"
+    return "S${nums.first} \u00B7 E${nums.second}"
 }
 
 internal fun PlayerActivity.nextEpisode(onlyAired: Boolean = true): Video? {
@@ -566,7 +566,7 @@ internal fun PlayerActivity.previousEpisode(): Video? {
 
 internal fun PlayerActivity.playEpisode(ep: Video, binge: Boolean = true) {
     if (!finishedSaved) saveProgress(ended = false)
-    val epLabel = listOfNotNull(episodeNumber(ep.season, ep.episode), ep.title.takeIf { it.isNotBlank() }).joinToString(" Â· ")
+    val epLabel = listOfNotNull(episodeNumber(ep.season, ep.episode), ep.title.takeIf { it.isNotBlank() }).joinToString(" \u00B7 ")
     startActivity(
         Intent(this, PlayerActivity::class.java)
             .putExtras(intent)

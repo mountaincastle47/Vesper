@@ -382,7 +382,7 @@ internal fun PlayerActivity.openSource(attempt: PlaybackSource, position: Long, 
         meta?.videos?.firstOrNull { it.id == videoId && it.season >= 0 && it.episode > 0 }
             ?.let { it.season to it.episode }
             ?: episodeNumbers(videoId)
-            ?: intent.getStringExtra("episode")?.substringBefore("  Â·  ")?.let(::parseEpisodeLabel)
+            ?: intent.getStringExtra("episode")?.substringBefore("  \u00B7  ")?.let(::parseEpisodeLabel)
     }
     val stale = { destroyed || isFinishing || isDestroyed || currentSource !== attempt }
     background({
@@ -561,7 +561,7 @@ internal fun PlayerActivity.updateSpeedAvailability() {
         }
         if (reopen) {
             player.stop()
-            retryAudio(null, "Audio reopened for 1Ã— playback")
+            retryAudio(null, "Audio reopened for 1\u00D7 playback")
         }
     }
 }
@@ -782,9 +782,9 @@ internal fun PlayerActivity.playNext(quietly: Int = 0) {
         .putExtra("type", type).putExtra("id", metaId).putExtra("libraryId", libraryId).putExtra("name", name)
         .putExtra("poster", intent.getStringExtra("poster")).putExtra("background", intent.getStringExtra("background"))
         .putExtra("videoId", next.id).putExtra("nextVideoId", after?.id)
-        .putExtra("label", "$name  Â·  S${next.season} E${next.episode}")
+        .putExtra("label", "$name  \u00B7  S${next.season} E${next.episode}")
         .putExtra("logo", meta?.logo).putExtra("still", next.thumbnail).putExtra("runtime", meta?.runtime)
-        .putExtra("episode", "S${next.season} E${next.episode}  Â·  ${next.title}")
+        .putExtra("episode", "S${next.season} E${next.episode}  \u00B7  ${next.title}")
         .putExtra("binge", true)
         .putExtra("quiet", quietly).putExtra("sleepAt", sleepAt))
     finish()

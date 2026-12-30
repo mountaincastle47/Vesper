@@ -56,5 +56,18 @@ class SubtitleDecoderTest {
     @Test fun flagsCorruptedFffdText() {
         assertTrue(SubtitleDecoder.looksCorrupted("ψل by Ŭ\uFFFD\uFFFD\uFFFD jinubeck@naver.com", "ko"))
         assertFalse(SubtitleDecoder.looksCorrupted("밴쉬 지난 이야기 피드백은 jinubeck@naver.com", "ko"))
+        // Mislabeled Chinese text must be flagged as corrupted when target language is Korean
+        assertTrue(SubtitleDecoder.looksCorrupted("今天晚上我们一起去看电影吧非常精彩的故事", "ko"))
+    }
+
+    @Test fun koreanCp949WithStrayBadByteStaysHangulNeverChinese() {
+        // "밴쉬 지난 이야기입니다 오늘 밤에 만나요" in CP949 + stray 0xFF byte
+        val raw = "밴쉬 지난 이야기입니다 오늘 밤에 만나요".toByteArray(Charset.forName("x-windows-949")) + byteArrayOf(0xFF.toByte())
+        val decoded = SubtitleDecoder.decode(raw, "ko")
+        assertTrue("Expected Hangul, got: $decoded", decoded.contains("밴쉬"))
+        assertTrue("Expected Hangul, got: $decoded", decoded.contains("이야기입니다"))
+        assertFalse("Must never decode Korean CP949 into Chinese Hanzi: $decoded",
+            decoded.any { it in '\u4E00'..'\u9FFF' })
+        assertFalse(SmartSubtitlePicker.validateTargetScript("今天晚上我们一起去看电影吧非常精彩的故事", "ko"))
     }
 }

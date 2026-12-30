@@ -170,11 +170,45 @@ internal fun PlayerActivity.findFirstFocusable(view: View): View? {
     return null
 }
 
+internal fun resolveCycleSubtitleLang(
+    hasExternalSub: Boolean,
+    chosenExternalLang: String?,
+    activeEmbeddedLang: String?,
+    selectedAddonLangCode: String?,
+    wantSub: String?,
+    defaultLang: String,
+): String {
+    if (hasExternalSub && !chosenExternalLang.isNullOrBlank()) {
+        return SmartSubtitlePicker.normalizeLang(chosenExternalLang).first
+    }
+    if (!activeEmbeddedLang.isNullOrBlank()) {
+        return SmartSubtitlePicker.normalizeLang(activeEmbeddedLang).first
+    }
+    if (!selectedAddonLangCode.isNullOrBlank()) {
+        return SmartSubtitlePicker.normalizeLang(selectedAddonLangCode).first
+    }
+    if (!wantSub.isNullOrBlank()) {
+        return SmartSubtitlePicker.normalizeLang(wantSub).first
+    }
+    return SmartSubtitlePicker.normalizeLang(defaultLang).first
+}
+
 internal fun PlayerActivity.cycleSameLangSubtitle() {
-    val targetLang = selectedAddonLangCode
-        ?: chosenSub?.let { SmartSubtitlePicker.normalizeLang(it.lang).first }
-        ?: wantSub.takeIf { it.isNotBlank() }?.let { SmartSubtitlePicker.normalizeLang(it).first }
-        ?: Settings.subtitleLanguage(this)
+    val activeEmbeddedLang = player.currentTracks.groups
+        .firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected && !isAddonSub(it) }
+        ?.getTrackFormat(0)?.language
+    val targetLang = resolveCycleSubtitleLang(
+        hasExternalSub = liveAutoSyncer.hasExternalSub || chosenSub != null,
+        chosenExternalLang = chosenSub?.lang,
+        activeEmbeddedLang = activeEmbeddedLang,
+        selectedAddonLangCode = selectedAddonLangCode,
+        wantSub = wantSub,
+        defaultLang = Settings.subtitleLanguage(this),
+    )
+    if (selectedAddonLangCode != targetLang) {
+        triedAddonSubUrls.clear()
+        chosenSub?.url?.let { if (it.isNotBlank()) triedAddonSubUrls += it }
+    }
     val groups = SmartSubtitlePicker.groupByLanguage(addonSubs, Settings.subtitleLanguagesCsv(this))
     val grp = groups.firstOrNull { it.code == targetLang }
     if (grp != null && grp.candidates.isNotEmpty()) {
@@ -364,7 +398,7 @@ internal fun PlayerActivity.trackName(f: Format, audio: Boolean): String {
     })
         .joinToString(" ").ifEmpty { null }
     val label = f.label?.takeIf { it.isNotBlank() && !it.equals(language, ignoreCase = true) }
-    return listOfNotNull(language, label ?: format).joinToString("  Â·  ").ifEmpty { getString(R.string.track_number, f.id.orEmpty()).trim() }
+    return listOfNotNull(language, label ?: format).joinToString("  \u00B7  ").ifEmpty { getString(R.string.track_number, f.id.orEmpty()).trim() }
 }
 
 internal fun PlayerActivity.timing(delay: Long) = formatTiming(delay, getString(R.string.timing_on_time),

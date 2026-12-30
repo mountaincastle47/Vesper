@@ -29,7 +29,7 @@
     <string name="failure_advice_format">Try another source.</string>
     <string name="failure_advice_network">Check your internet connection, then try again.</string>
     <string name="failure_advice_web_page">The add-on may have moved or closed: update or remove it in Stremio.</string>
-    <string name="failure_advice_other">Try again. If this goes on, send a report from Settings â€º About.</string>
+    <string name="failure_advice_other">Try again. If this goes on, send a report from Settings &#x203A; About.</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_got_it">Got it</string>
     <string name="action_ok">OK</string>

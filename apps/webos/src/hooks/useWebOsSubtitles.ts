@@ -603,21 +603,15 @@ export function useWebOsSubtitles(opts: {
 
         const [res, prefetchedRefCues] = await Promise.all([fetchTarget, fetchRef]);
         if (res.status < 200 || res.status >= 300) {
-          showToast(t("player.sub_dl_fail"));
-          setSubAutoSyncStatus("");
-          return;
+          return false;
         }
         const text = decodeSubtitleBytes(res.bytes, sub.lang, sencHint);
         if (!validateTargetScript(text, sub.lang)) {
-          showToast(t("player.sub_empty"));
-          setSubAutoSyncStatus("");
-          return;
+          return false;
         }
         const rawCues = parseSubtitleText(text);
         if (rawCues.length === 0) {
-          showToast(t("player.sub_empty"));
-          setSubAutoSyncStatus("");
-          return;
+          return false;
         }
 
         subManualOverrideRef.current = false;
@@ -692,12 +686,36 @@ export function useWebOsSubtitles(opts: {
         } else if (!preSynced) {
           setSubAutoSyncStatus("");
         }
+        return true;
       } catch {
-        showToast(t("player.sub_err"));
-        setSubAutoSyncStatus("");
+        return false;
       }
     },
     [activeProfile, addonSubtitles, attachEmbeddedCueSync, buildSyncCacheKey, cleanupLiveSync, refreshEmbeddedTracks, runAutoSyncAgainstRef, showToast, t]
+  );
+
+  const loadBestAddonSubtitleFromCandidates = useCallback(
+    async (
+      candidates: AddonSubtitle[],
+      allSubs: AddonSubtitle[],
+      persistLang = true,
+      sessOverride?: PlaybackSession | null,
+      maxTries = 6
+    ): Promise<AddonSubtitle | null> => {
+      const limit = Math.min(candidates.length, maxTries);
+      for (let i = 0; i < limit; i++) {
+        const cand = candidates[i];
+        const ok = await loadAddonSubtitle(cand, allSubs, persistLang, sessOverride);
+        if (ok) {
+          setTriedSubUrls((prev) => (prev.includes(cand.url) ? prev : [...prev, cand.url]));
+          return cand;
+        }
+      }
+      showToast(t("player.sub_dl_fail"));
+      setSubAutoSyncStatus("");
+      return null;
+    },
+    [loadAddonSubtitle, showToast, t]
   );
 
   const fetchSubtitlesForSession = useCallback(
@@ -788,16 +806,15 @@ export function useWebOsSubtitles(opts: {
             videoId: sess.videoId,
             titleName: sess.item.name,
           });
-          if (ranked[0]) {
-            setTriedSubUrls([ranked[0].url]);
-            void loadAddonSubtitle(ranked[0], subs, false, sess);
+          if (ranked.length > 0) {
+            void loadBestAddonSubtitleFromCandidates(ranked, subs, false, sess);
           }
         }
       } catch {
         if (gen === streamSubGenRef.current) setAddonSubsLoading(false);
       }
     },
-    [activeProfile, addons, loadAddonSubtitle]
+    [activeProfile, addons, loadBestAddonSubtitleFromCandidates]
   );
 
 
@@ -840,6 +857,7 @@ export function useWebOsSubtitles(opts: {
     refreshEmbeddedTracks,
     runAutoSyncAgainstRef,
     loadAddonSubtitle,
+    loadBestAddonSubtitleFromCandidates,
     fetchSubtitlesForSession,
   };
 }

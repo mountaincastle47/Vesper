@@ -601,7 +601,7 @@ internal fun PlayerActivity.PlayerScreen() {
             }
         }
 
-        // Skip Intro / Outro Pill (auto-hides after 6s of active playback; Ã— dismisses immediately)
+        // Skip Intro / Outro Pill (auto-hides after 6s of active playback; × dismisses immediately)
         if (activeMarker != null && activeMarker.endMs != null && activeMarker.timeMs !in dismissedMarkerStarts && !inPipModeState && !locked) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

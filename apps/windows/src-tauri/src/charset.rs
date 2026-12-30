@@ -255,7 +255,8 @@ fn profile_for(lang: Option<&str>) -> Option<LangProfile> {
     let base = base_lang(lang)?;
     Some(match base.as_str() {
         "ko" => LangProfile {
-            expected: &[(Script::Hangul, 1.0), (Script::Han, 0.4)],
+            // Strictly Hangul only so GB18030/GBK/Big5 never outscore EUC-KR/CP949 on Korean files.
+            expected: &[(Script::Hangul, 1.0)],
             typical: "이다는의에을를가고아니그하지요나도서어",
             charsets: &["euc-kr"],
         },
@@ -740,6 +741,9 @@ fn choose_legacy_encoding(
             if sc >= 0.0 && is_clean(na, bad, text) {
                 return (enc, text.clone());
             }
+            if p.expected == [(Script::Hangul, 1.0)] && is_hangul_dominant(text) {
+                return (enc, text.clone());
+            }
         }
     }
 
@@ -761,6 +765,24 @@ fn choose_legacy_encoding(
         Some((enc, text, _, _, _)) => (enc, text),
         None => (encoding_rs::WINDOWS_1252, decode_with_encoding(bytes, encoding_rs::WINDOWS_1252)),
     }
+}
+
+fn is_hangul_dominant(text: &str) -> bool {
+    let mut hangul = 0usize;
+    let mut other = 0usize;
+    for ch in text.chars() {
+        if (ch as u32) >= 0x80 && ch.is_alphabetic() {
+            if ('\u{AC00}'..='\u{D7AF}').contains(&ch)
+                || ('\u{1100}'..='\u{11FF}').contains(&ch)
+                || ('\u{3130}'..='\u{318F}').contains(&ch)
+            {
+                hangul += 1;
+            } else {
+                other += 1;
+            }
+        }
+    }
+    hangul >= 4 && hangul * 2 >= (hangul + other)
 }
 
 fn decode_mixed_lines(
@@ -957,6 +979,25 @@ mod tests {
         let mut trapped = vec![0xEF, 0xBB, 0xBF];
         trapped.extend_from_slice(&cp949);
         assert_eq!(decode_subtitle_bytes(&trapped, Some("ko")), "밴쉬 지난 이야기");
+    }
+
+    #[test]
+    fn korean_cp949_with_stray_bad_bytes_stays_hangul_never_gb18030_chinese() {
+        let mut bytes = vec![
+            0xB9, 0xEA, 0xBD, 0xAC, 0x20, 0xC1, 0xF6, 0xB3, 0xAD, 0x20,
+            0xC0, 0xCC, 0xBE, 0xDF, 0xB1, 0xE2, 0xC0, 0xD4, 0xB4, 0xCF,
+            0xB4, 0xD9, 0x20, 0xBF, 0xC0, 0xB4, 0xC3, 0x20, 0xB9, 0xE3,
+            0xBF, 0xA1, 0x20, 0xB8, 0xB8, 0xB3, 0xAA, 0xBF, 0xE4, 0xFF,
+        ];
+        let decoded = decode_subtitle_bytes(&bytes, Some("ko"));
+        assert!(decoded.contains("밴쉬"), "expected Hangul, got: {decoded}");
+        assert!(
+            !decoded.chars().any(|c| ('\u{4E00}'..='\u{9FFF}').contains(&c)),
+            "must never decode Korean CP949 into Chinese Hanzi: {decoded}"
+        );
+        bytes.push(0xFE);
+        let decoded2 = decode_subtitle_bytes(&bytes, Some("kor"));
+        assert!(decoded2.contains("이야기입니다"), "expected Hangul, got: {decoded2}");
     }
 
     #[test]

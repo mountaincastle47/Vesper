@@ -19,6 +19,7 @@ import {
   fetchStreams,
   findNextEpisode,
   groupSubtitlesByLanguage,
+  normalizeSubtitleLang,
   parseVideoId,
   rankSubtitleCandidates,
 } from "../services/stremio";
@@ -166,6 +167,7 @@ export const WebOsPlayerContainer: React.FC<Props> = React.memo(({
     refreshEmbeddedTracks,
     runAutoSyncAgainstRef,
     loadAddonSubtitle,
+    loadBestAddonSubtitleFromCandidates,
     fetchSubtitlesForSession,
   } = useWebOsSubtitles({ activeProfile, addons, videoRef, sessionRef, setSession, showToast });
 
@@ -968,8 +970,17 @@ export const WebOsPlayerContainer: React.FC<Props> = React.memo(({
             activeSubAutoSyncedRef.current = false;
             activeSubRawCuesRef.current = [];
             cleanupLiveSync();
-            setTriedSubUrls((prev) => (prev.includes(sub.url) ? prev : [...prev, sub.url]));
-            void loadAddonSubtitle(sub, addonSubtitles, true);
+            const grpCode = normalizeSubtitleLang(sub.lang).code;
+            const grpCands = rankSubtitleCandidates(
+              addonSubtitles.filter((c) => normalizeSubtitleLang(c.lang).code === grpCode),
+              {
+                releaseText: session.streams[session.currentIdx]?.release || "",
+                videoId: session.videoId,
+                titleName: session.item.name,
+              }
+            );
+            const ordered = [sub, ...grpCands.filter((c) => c.url !== sub.url)];
+            void loadBestAddonSubtitleFromCandidates(ordered, addonSubtitles, true);
           }}
           onSelectSubOff={() => {
             cleanupLiveSync();

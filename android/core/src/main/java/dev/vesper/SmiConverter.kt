@@ -20,6 +20,11 @@ object SmiConverter {
     private val numericEntityRegex = Regex("&#(\\d+);")
     private val hexEntityRegex = Regex("&#x([0-9a-fA-F]+);")
 
+    fun isSmi(text: String): Boolean {
+        val lower = text.lowercase(java.util.Locale.US)
+        return "<sami" in lower || "<sync " in lower
+    }
+
     fun decodeBytes(bytes: ByteArray, lang: String? = null, sencHint: String? = null): String =
         SubtitleDecoder.decode(bytes, lang, sencHint)
 

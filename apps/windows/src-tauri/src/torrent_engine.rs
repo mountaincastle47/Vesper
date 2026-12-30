@@ -174,6 +174,18 @@ impl TorrentEngine {
     }
 
     #[cfg(test)]
+    pub fn with_cache_dir(cache_dir: PathBuf) -> Self {
+        Self {
+            cache_dir,
+            session: Mutex::new(None),
+            http_server: Mutex::new(None),
+            active: Arc::new(RwLock::new(None)),
+            token_counter: AtomicU64::new(1),
+            shutting_down: AtomicBool::new(false),
+        }
+    }
+
+    #[cfg(test)]
     pub fn cache_dir(&self) -> &PathBuf {
         &self.cache_dir
     }
@@ -981,7 +993,9 @@ mod tests {
 
     #[tokio::test]
     async fn enforces_disable_p2p_without_creating_cache_dir() {
-        let engine = TorrentEngine::new();
+        let dir = std::env::temp_dir().join(format!("vesper-p2p-disable-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine = TorrentEngine::with_cache_dir(dir);
         let res = engine
             .start_stream("0123456789abcdef0123456789abcdef01234567", Some(0), &[], true)
             .await;
@@ -1002,7 +1016,9 @@ mod tests {
 
     #[tokio::test]
     async fn shutdown_and_cleanup_removes_cache_dir() {
-        let engine = TorrentEngine::new();
+        let dir = std::env::temp_dir().join(format!("vesper-p2p-cleanup-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let engine = TorrentEngine::with_cache_dir(dir);
         std::fs::create_dir_all(engine.cache_dir()).unwrap();
         assert!(engine.cache_dir().exists());
         engine.shutdown_and_cleanup();

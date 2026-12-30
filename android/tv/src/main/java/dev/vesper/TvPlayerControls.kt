@@ -335,11 +335,11 @@ internal fun PlayerActivity.buildControls(): FrameLayout {
         playerLogo.visibility = View.VISIBLE
         topName.visibility = View.GONE
     }
-    pauseTitle = text(intent.getStringExtra("episode")?.substringAfter("  Â·  ", "")?.takeIf { it.isNotBlank() }
+    pauseTitle = text(intent.getStringExtra("episode")?.substringAfter("  \u00B7  ", "")?.takeIf { it.isNotBlank() }
         ?: name, SERIF_HERO, serif = true).onArt().apply {
         maxLines = 1; ellipsize = TextUtils.TruncateAt.END
     }
-    subtitle = text(if (isTrailer) getString(R.string.action_trailer) else intent.getStringExtra("episode")?.substringBefore("  Â·  ").orEmpty(), SMALL, color = TEXT_2).onArt()
+    subtitle = text(if (isTrailer) getString(R.string.action_trailer) else intent.getStringExtra("episode")?.substringBefore("  \u00B7  ").orEmpty(), SMALL, color = TEXT_2).onArt()
     pauseFacts = text(if (sources.isEmpty() && !isTrailer) getString(R.string.finding_sources) else "", SMALL, color = TEXT_2).onArt()
     pauseBadges = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
     val pauseMetaRow = LinearLayout(this).apply {
@@ -814,12 +814,12 @@ internal fun PlayerActivity.updateProgress() {
         if (!bar.isIndeterminate) {
             bar.set(position, player.bufferedPosition, if (live) 0L else duration)
             elapsed.text = if (live) getString(R.string.player_live) else clock(position)
-            length.text = if (live || duration <= 0) "" else "âˆ’${clock((duration - position).coerceAtLeast(0))}"
+            length.text = if (live || duration <= 0) "" else "\u2212${clock((duration - position).coerceAtLeast(0))}"
         }
         val active = if (markers.size > 1) TimelineMarkers.findCurrent(markers, position) else null
         if ((bar.isFocused || scrubTo >= 0 || chapterSnapMode) && active != null && !live) {
             chapterPill.text = when {
-                chapterSnapMode -> "â€¹  ${active.title}  â€º"
+                chapterSnapMode -> "\u2039  ${active.title}  \u203A"
                 bar.isFocused && scrubTo < 0 -> getString(R.string.player_chapters, active.title)
                 else -> active.title
             }
@@ -839,7 +839,7 @@ internal fun PlayerActivity.updateProgress() {
     if (options.visibility == View.VISIBLE) {
         optionsBar.set(position, player.bufferedPosition, if (live) 0L else duration)
         optionsElapsed.text = if (live) getString(R.string.player_live) else clock(position)
-        optionsLeft.text = if (live || duration <= 0) "" else "âˆ’${clock((duration - position).coerceAtLeast(0))}"
+        optionsLeft.text = if (live || duration <= 0) "" else "\u2212${clock((duration - position).coerceAtLeast(0))}"
     }
     val remaining = (duration - position).coerceAtLeast(0)
     val end = if (duration > 0) SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(System.currentTimeMillis() + (remaining / player.playbackParameters.speed).toLong())) else null

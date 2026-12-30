@@ -688,9 +688,9 @@ export function filterLanguageGroupsToPreferred(
   activeLangCode?: string | null
 ): LanguageSubtitleGroup[] {
   const preferredSet = new Set(parseLangPrefs(preferredLangs || "eng,en"));
-  const active = activeLangCode?.trim().toLowerCase();
+  const active = activeLangCode?.trim() ? normalizeSubtitleLang(activeLangCode).code : "";
   const filtered = groups.filter(
-    (g) => preferredSet.has(g.code) || Boolean(active && g.code.toLowerCase() === active)
+    (g) => preferredSet.has(g.code) || Boolean(active && g.code.toLowerCase() === active.toLowerCase())
   );
   return filtered.length > 0 ? filtered : groups;
 }

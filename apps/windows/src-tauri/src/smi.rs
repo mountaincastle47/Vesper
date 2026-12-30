@@ -1130,7 +1130,7 @@ pub fn validate_target_script(text: &str, lang: Option<&str>) -> Result<(), Stri
         if pred(ch) {
             target_count += 1;
             total_letters += 1;
-        } else if ch.is_ascii_alphabetic() {
+        } else if ch.is_alphabetic() {
             total_letters += 1;
         }
     }
@@ -1569,5 +1569,8 @@ Hello<br>World &amp; Friends!
 
         let korean_real = "1\n00:00:01,000 --> 00:00:03,000\n안녕하세요 반갑습니다 오늘 날씨가 정말 좋네요.\n";
         assert!(validate_target_script(korean_real, Some("ko")).is_ok());
+
+        let chinese_mislabeled_ko = "1\n00:00:01,000 --> 00:00:03,000\n今天天气非常好，我们一起去看电影吧朋友。\n";
+        assert!(validate_target_script(chinese_mislabeled_ko, Some("ko")).is_err());
     }
 }

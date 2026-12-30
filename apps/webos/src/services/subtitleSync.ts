@@ -362,11 +362,19 @@ export function decodeSubtitleBytes(bytes: Uint8Array, lang?: string, sencHint?:
     if (candidates.indexOf(fallbacks[i]) === -1) candidates.push(fallbacks[i]);
   }
 
+  const preferKorean = baseLangCode(lang) === "ko";
   let bestText = "";
   let bestBad = Number.POSITIVE_INFINITY;
   for (let i = 0; i < candidates.length; i++) {
-    const dec = tryDecode(body, candidates[i]);
+    const enc = candidates[i];
+    if (preferKorean && (enc === "gb18030" || enc === "big5") && bestText && isHangulDominant(bestText)) {
+      break;
+    }
+    const dec = tryDecode(body, enc);
     if (dec === null) continue;
+    if (preferKorean && enc === "euc-kr" && isHangulDominant(dec)) {
+      return dec.replace(/^\uFEFF/, "");
+    }
     const bad = countReplacementChars(dec);
     if (bad === 0) return dec.replace(/^\uFEFF/, "");
     if (bad < bestBad) {
@@ -376,6 +384,23 @@ export function decodeSubtitleBytes(bytes: Uint8Array, lang?: string, sencHint?:
   }
   if (bestText) return bestText.replace(/^\uFEFF/, "");
   return new TextDecoder("latin1").decode(body).replace(/^\uFEFF/, "");
+}
+
+function isHangulDominant(s: string): boolean {
+  let hangul = 0;
+  let otherNonAscii = 0;
+  const limit = Math.min(s.length, 4000);
+  for (let i = 0; i < limit; i++) {
+    const code = s.charCodeAt(i);
+    if ((code >= 0xac00 && code <= 0xd7af) || (code >= 0x3130 && code <= 0x318f)) {
+      hangul++;
+    } else if (code >= 0x4e00 && code <= 0x9fff) {
+      otherNonAscii++;
+    } else if (code >= 0x3040 && code <= 0x30ff) {
+      otherNonAscii++;
+    }
+  }
+  return hangul >= 4 && hangul >= otherNonAscii;
 }
 
 function parseTimestamp(raw: string): number {

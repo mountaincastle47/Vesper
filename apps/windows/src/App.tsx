@@ -304,6 +304,7 @@ export const App: React.FC = () => {
               />
             ) : tab === "home" ? (
               <HomePage
+                showCategoryFilter={true}
                 hero={
                   activeProfile.settings.heroSource === "off"
                     ? null

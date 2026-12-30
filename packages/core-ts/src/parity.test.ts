@@ -58,6 +58,21 @@ describe("@vesper/core cross-platform parity fixtures", () => {
     });
   }
 
+  it("rejects pure Chinese text mislabeled as Korean", () => {
+    expect(
+      validateTargetScript(
+        "1\n00:00:01,000 --> 00:00:03,000\n你好世界，今天天气非常好，我们去看电影吧。\n",
+        "ko"
+      )
+    ).toBe(false);
+    expect(
+      validateTargetScript(
+        "1\n00:00:01,000 --> 00:00:03,000\n안녕하세요 반갑습니다 오늘 날씨가 정말 좋네요.\n",
+        "ko"
+      )
+    ).toBe(true);
+  });
+
   it("compareSemver handles v prefix and multi-digit segments", () => {
     expect(compareSemver("v1.0.10", "1.0.2")).toBe(1);
     expect(compareSemver("1.0.0", "v1.0.0")).toBe(0);
