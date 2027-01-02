@@ -136,7 +136,7 @@ function fetchRangeChunk(targetUrl, rangeHeader, extraHeaders, timeoutMs, redire
     }
   }
   if (!headers["User-Agent"] && !headers["user-agent"]) {
-    headers["User-Agent"] = "vesper-webos/1.0.1 (LG webOS)";
+    headers["User-Agent"] = "vesper-webos/1.2.0 (LG webOS)";
   }
   headers["Range"] = rangeHeader;
   headers["Accept-Encoding"] = "identity";
@@ -303,7 +303,7 @@ function performHttpFetch(opts, redirectCount, cb) {
     }
   }
   if (!headers["User-Agent"] && !headers["user-agent"]) {
-    headers["User-Agent"] = "vesper-webos/1.0.1 (LG webOS)";
+    headers["User-Agent"] = "vesper-webos/1.2.0 (LG webOS)";
   }
   if (!headers["Accept-Encoding"] && !headers["accept-encoding"]) {
     headers["Accept-Encoding"] = "gzip, deflate";

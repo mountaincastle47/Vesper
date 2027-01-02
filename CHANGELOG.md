@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.2.0
+Flagship cross-platform UI/UX polish, zero-false-refinement subtitle auto-sync overhaul, complete Korean i18n, bundled Windows `mpv.exe` (`thumbfast`), Media3 `MediaSession`, and complete zero-Alder codebase cleanup across all 5 Vesper editions.
+
+### Subtitle Auto-Sync Overhaul (All 5 Editions)
+- **Zero-False-Refinement Contract:** SDH non-speech cue filtering (`[...]`, `(...)`, `♪`), zero-bias guard (`MIN_APPLY_OFFSET = 150ms`), healthy-offset immunity before state mutation, and **3-consecutive-confirmation** mid-stream step-desync re-locking across `LiveSubtitleAutoSyncer.kt`, `SmartSubtitlePicker.kt`, `sub_autosync.lua`, `smi.rs`, and `subtitleSync.ts`.
+- **PAL↔NTSC Drift & Audio-VAD Hardening:** Replaced arbitrary 2-point linear drift slopes with discrete PAL↔NTSC ratio comparison (Option A + `>= 3` anchors spanning `>= 180s`); fixed Audio-VAD 20Hz re-correlation bug with monotonic counters, 90s cap, stop-on-lock, and `preSynced` / hash-match bypass; required `>= 2` agreeing references for non-hash consensus.
+
+### Shared Core, UI, Security & Zero-Alder Cleanup
+- **Complete Legacy Identifier Removal:** Removed remaining `"alder"` identifiers, drawables (`ic_alder_mark.xml` → `ic_vesper_mark.xml`), strings, and legacy cache-migration constants across code, resources, configs, and tests (keeping upstream credits in docs).
+- **Android Core Korean i18n & Hardening:** Added `android/core/src/main/res/values-ko/strings.xml` (68 keys); hardened `TorrentSource.kt`, `StreamsResolver.kt` (`allowTorrents = !Settings.disableP2P`), `SubtitleFiles.kt`, `SmiConverter.kt`, `SubtitleDecoder.kt`, `Tmdb.kt`, `Http.kt`, `Profiles.kt` (SHA-256 PIN hashing + cleanup), and `Screen.kt` (capped `1.35f` density scaling + OLED `bgColor`).
+- **Shared `@vesper/ui` & `@vesper/core` Polish:** Added `ConfirmModal.tsx`, fixed `ProfilePicker.tsx` QR stale-closure + refresh/cancel, race-condition guards in `SearchPage`/`DiscoverPage`, Hero `onError` logo fallback, `SourcesModal` modal-scoped focus, `PosterCard` nested-button fix, and `AddonsPage` rollback/confirmation.
+
+### Platform Highlights
+- **Windows Desktop:** Bundled `mpv.exe` alongside `libmpv-2.dll` for `thumbfast` seekbar thumbnail previews; mounted `<I18nProvider>` with full EN/KO translation across NavRail, `OpenMediaModal`, and all 4 tabs of `SettingsPage.tsx`; replaced `window.prompt` with in-app `OpenMediaModal`; wired local `.torrent`/`magnet:` launch through `TorrentEngine`; added `souvlaki` Windows SMTC hardware media keys, Win32 wake-lock, fixed PiP bounds/min-size restoration, click vs double-click debounce, pointer-capture drag scrubbing, dynamic subtitle lift, and full desktop shortcuts.
+- **LG webOS Standard & Direct Zero-P2P:** Fixed `tvNav.ts` hidden-HUD rejection, LG `cursorStateChange` Magic Remote reconciliation, and `role="tablist"` scoping so `ArrowRight` from `Series` reaches Discover/Library dropdowns; added compact `125%`/`150%` TopBar CSS (`Anime Schedule` never clips); added hold-to-accelerate D-pad seek (`10s→30s→60s→120s`), dynamic subtitle lift, aspect ratio cycle, LG color keys, and Direct Zero-P2P copy.
+- **Android TV:** Fixed filtered embedded subtitle track index selection in `TvPlayerOptions.kt`, added Media3 `MediaSession` + audio focus + noisy receiver + 30s pause `keepScreenOn` release + 12s mid-playback stall failover, fixed `TvDetailsHero` Continue Watching removal & duplicate year collapse, synopsis scrolling, scale-safe panel widths (`150%–225%` UI Scale), localized `Poster Ratings Bar (RPDB)`, and OLED `bgColor` across activities.
+- **Android Mobile:** Fixed black-on-black `Cast & Crew` / `Episodes` text in `DetailsActivity.kt`, guarded cast filmography errors, capped landscape Hero heights, regrouped `PLAYBACK & SOURCES` settings, added Media3 `MediaSession`, real-aspect API 31+ auto-PiP, layered `BackHandler` stack, horizontal swipe-to-seek, 2-finger pinch-to-zoom, horizontal edge dead-zones + system brightness seed, dynamic subtitle lift, `48.dp` touch targets, `Profiles.matchesPin` + Delete Profile confirm, and removed TV-only `WRITE_EPG_DATA`.
+
 ## v1.1.0
 Major architectural, security, deduplication, performance, embedded P2P, and release-hardening milestone across all 5 Vesper editions.
 

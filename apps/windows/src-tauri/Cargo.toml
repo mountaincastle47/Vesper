@@ -1,6 +1,6 @@
 [package]
 name = "vesper"
-version = "1.1.0"
+version = "1.2.0"
 description = "Vesper for Windows - Stremio cinema client with RTX VSR, Anime4K, and smart subtitle sync"
 authors = ["mountaincastle47"]
 edition = "2021"
