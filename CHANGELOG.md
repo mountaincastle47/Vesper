@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.2.1
+Unambiguous media-type catalog row headings across all 5 Vesper editions (Windows, LG webOS Standard & Direct Zero-P2P, Android TV, and Android Mobile).
+
+### Catalog Row Clarity (All 5 Editions)
+- **Shared Core & Web/TV (`@vesper/core`, `@vesper/ui`, Windows, LG webOS Standard & Direct):** Added `formatCatalogRailTitle` in `@vesper/core/stremio` and wired it into `useWindowsLibrary`, `useWebOsLibrary`, and `HomePage` so bare addon catalog names (`New`, `Featured`, `Popular`, `Top`, `Trending`) always display with their media type (`New Movies`, `New Series`, `Featured Movies`, `Featured Series`, etc.) with complete Korean localization (`추천 영화`/`추천 시리즈`, `트렌딩 영화`/`트렌딩 시리즈`, `신작 시리즈`, etc.).
+- **Android Mobile & Android TV:** Hardened `homeSectionTitle` (word-boundary `\btv\b`, `anime`, Korean media-type guard, blank-title fallback) and added `qualifyCatalogRowTitle`; wired Android Mobile Home rows through `qualifyCatalogRowTitle` with subtle `Movies` / `Shows` pill badges alongside every catalog heading, and qualified bare generic catalog rows (`New`, `Featured`, `Popular`, `Top`, `Trending`) across Android TV Home/Movies/Shows shelves.
+
 ## v1.2.0
 Flagship cross-platform UI/UX polish, zero-false-refinement subtitle auto-sync overhaul, complete Korean i18n, bundled Windows `mpv.exe` (`thumbfast`), Media3 `MediaSession`, and complete zero-Alder codebase cleanup across all 5 Vesper editions.
 

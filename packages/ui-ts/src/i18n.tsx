@@ -846,10 +846,22 @@ export function translateCatalogTitle(title: string, lang: AppLang): string {
     "New": "신작",
     "Popular Movies": "인기 영화",
     "Popular Series": "인기 시리즈",
+    "Popular Shows": "인기 시리즈",
     "New Movies": "신작 영화",
     "New Series": "신작 시리즈",
+    "New Shows": "신작 시리즈",
     "Top Movies": "인기 영화",
     "Top Series": "인기 시리즈",
+    "Top Shows": "인기 시리즈",
+    "Featured Movies": "추천 영화",
+    "Featured Series": "추천 시리즈",
+    "Featured Shows": "추천 시리즈",
+    "Trending Movies": "트렌딩 영화",
+    "Trending Series": "트렌딩 시리즈",
+    "Trending Shows": "트렌딩 시리즈",
+    "Recommended Movies": "추천 영화",
+    "Recommended Series": "추천 시리즈",
+    "Recommended Shows": "추천 시리즈",
     "Airing Today": "오늘 방영 애니",
     "Popular Airing This Season": "이번 분기 인기 애니",
     "Continue Watching": "이어서 보기",
@@ -858,10 +870,13 @@ export function translateCatalogTitle(title: string, lang: AppLang): string {
   return trimmed
     .replace(/\bPopular\b/gi, "인기")
     .replace(/\bFeatured\b/gi, "추천")
+    .replace(/\bTrending\b/gi, "트렌딩")
+    .replace(/\bRecommended\b/gi, "추천")
     .replace(/\bNew\b/gi, "신작")
     .replace(/\bMovies\b/gi, "영화")
     .replace(/\bFilms\b/gi, "영화")
     .replace(/\bSeries\b/gi, "시리즈")
+    .replace(/\bShows\b/gi, "시리즈")
     .replace(/\bmovie\b/gi, "영화")
     .replace(/\bseries\b/gi, "시리즈");
 }

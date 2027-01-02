@@ -9,6 +9,7 @@ import {
   extractImdbId,
   fetchCatalog,
   findMatchingRawLibraryItems,
+  formatCatalogRailTitle,
   getAddons,
   getLibrary,
   isNextEpisodePendingRaw,
@@ -170,11 +171,11 @@ export function useWindowsLibrary(opts: {
             try {
               const items = await fetchCatalog(addon, c.type, c.id);
               return {
-                title: c.name || `${addon.manifest.name} · ${c.type}`,
+                title: formatCatalogRailTitle(c.name, c.type, addon.manifest.name),
                 items: items.slice(0, 14),
               };
             } catch {
-              return { title: c.name || addon.manifest.name, items: [] };
+              return { title: formatCatalogRailTitle(c.name, c.type, addon.manifest.name), items: [] };
             }
           })
         );

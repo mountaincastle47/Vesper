@@ -14,8 +14,8 @@ android {
         applicationId = "com.mountaincastle47.vesper.tv"
         minSdk = 23
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.2.1"
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
 

@@ -404,7 +404,7 @@ class MainActivity : Screen() {
             val homeShelves = shelves.filter { it.second.page == Page.HOME }
             val movieShelves = shelves.filter { it.second.page == Page.MOVIES }
             val showShelves = shelves.filter { it.second.page == Page.SHOWS }
-            val homeSections = homeShelves.map { Triple(it.second.title, listOf(it), null as String?) }
+            val homeSections = homeShelves.map { Triple(qualifyCatalogRowTitle(it.second.title, it.first.type), listOf(it), null as String?) }
             val genres = emptyList<String>()
             val movieMerged = movieShelves.groupBy { shortRowName(it.second.title, genres) }
                 .map { (name, list) -> Triple(homeSectionTitle(name, isMovie = true), list, null as String?) }
@@ -423,11 +423,18 @@ class MainActivity : Screen() {
         val genreShortcuts = p.hasGenreShortcuts
         val genres = catalogGenres(shelves.flatMap { it.first.genres }
             .map { if (genreShortcuts) genreLabel(it) else it })
-        return if (!p.isCatalog) shelves.map { Triple(it.second.title, listOf(it), null as String?) } else {
+        return if (!p.isCatalog) shelves.map { Triple(qualifyCatalogRowTitle(it.second.title, it.first.type), listOf(it), null as String?) } else {
             val merged = shelves.groupBy { (_, shelf) ->
                 if (genreShortcuts && shelf.rank > 2) genres.firstOrNull { it.equals(genreLabel(shelf.title), true) } ?: shelf.title
                 else shortRowName(shelf.title, genres)
-            }.map { (name, list) -> Triple(name, list, null as String?) }
+            }.map { (name, list) ->
+                val displayName = if ((p == Page.MOVIES || p == Page.SHOWS) && isGenericCatalogRowName(name)) {
+                    homeSectionTitle(name, isMovie = p == Page.MOVIES)
+                } else {
+                    name
+                }
+                Triple(displayName, list, null as String?)
+            }
             val genreShelves = genres.take(GENRE_ROWS).filter { g -> merged.none { it.first.equals(g, true) } }
                 .mapNotNull { g ->
                     val sources = if (genreShortcuts) shelves.filter { genreOption(it.first.genres, g) != null }

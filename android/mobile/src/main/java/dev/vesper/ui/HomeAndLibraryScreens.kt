@@ -81,6 +81,7 @@ import dev.vesper.StreamsActivity
 import dev.vesper.Stremio
 import dev.vesper.episodeNumber
 import dev.vesper.homeRowName
+import dev.vesper.qualifyCatalogRowTitle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -127,7 +128,7 @@ fun HomeScreen(
                         async {
                             runCatching { cat.addon.catalog(cat) }.getOrNull()
                                 ?.takeIf { it.isNotEmpty() }
-                                ?.let { metas -> CatalogRowData(homeRowName(cat.name), cat.type, metas) }
+                                ?.let { metas -> CatalogRowData(qualifyCatalogRowTitle(homeRowName(cat.name), cat.type), cat.type, metas) }
                         }
                     }.awaitAll().filterNotNull()
                 }
@@ -163,7 +164,7 @@ fun HomeScreen(
                     .take(12)
                 val cachedRows = catalogs.mapNotNull { cat ->
                     cat.addon.savedCatalog(cat)?.takeIf { it.isNotEmpty() }?.let { metas ->
-                        CatalogRowData(homeRowName(cat.name), cat.type, metas)
+                        CatalogRowData(qualifyCatalogRowTitle(homeRowName(cat.name), cat.type), cat.type, metas)
                     }
                 }
                 if (cachedRows.isNotEmpty()) {
@@ -500,11 +501,34 @@ fun HomeScreen(
         } else {
             items(filteredRows.withIndex().toList(), key = { (idx, r) -> "${idx}_${r.type}:${r.title}" }) { (rowIdx, row) ->
                 Column(modifier = Modifier.padding(top = 16.dp)) {
-                    Text(
-                        text = row.title,
-                        style = MaterialTheme.typography.titleLarge,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    )
+                    ) {
+                        Text(
+                            text = row.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (row.type == "movie" || row.type == "series") {
+                            Spacer(Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = VesperColors.SurfaceElevated,
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        if (row.type == "movie") R.string.filter_movies else R.string.filter_shows
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = VesperColors.TextSecondary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),

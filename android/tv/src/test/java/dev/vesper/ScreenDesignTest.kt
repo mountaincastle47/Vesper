@@ -209,6 +209,16 @@ class ScreenDesignTest {
         assertEquals("Action Movies", homeSectionTitle("Action", true))
         assertEquals("Action Shows", homeSectionTitle("Action", false))
         assertEquals("Popular - Movies", homeSectionTitle("Popular - Movies", true))
+        assertEquals("New Movies", homeSectionTitle("New", true))
+        assertEquals("New Shows", homeSectionTitle("New", false))
+        assertEquals("Featured Movies", homeSectionTitle("Featured", true))
+        assertEquals("Featured Shows", homeSectionTitle("Featured", false))
+        assertEquals("Movies", homeSectionTitle("", true))
+        assertEquals("Shows", homeSectionTitle("", false))
+        assertEquals("Creative Movies", homeSectionTitle("Creative", true))
+        assertEquals("New Movies", qualifyCatalogRowTitle("New", "movie"))
+        assertEquals("Featured Shows", qualifyCatalogRowTitle("Featured", "series"))
+        assertEquals("More like Dune", qualifyCatalogRowTitle("More like Dune", "movie"))
     }
 
     @Test fun hiddenRowsFilterOutCatalogs() {

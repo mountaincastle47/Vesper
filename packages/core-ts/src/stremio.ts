@@ -233,6 +233,62 @@ export function addonSupportsResource(
   return false;
 }
 
+export function formatCatalogRailTitle(
+  rawName: string | undefined,
+  type: string | undefined,
+  addonName?: string
+): string {
+  let title = (rawName || "").trim();
+  title = title.replace(/^(?:TV Shows:\s*|MyTrakt\s*-\s*)/i, "").trim();
+  const becauseMatch = title.match(/^Because you watched\s+(.+)$/i);
+  if (becauseMatch) {
+    const watched = becauseMatch[1].trim();
+    const colonIdx = watched.indexOf(":");
+    const cleaned = colonIdx >= 4 ? watched.slice(0, colonIdx).trim() : watched;
+    return `More like ${cleaned}`;
+  }
+
+  if (!title) {
+    title = (addonName || "").trim();
+  }
+
+  const typeLower = (type || "").trim().toLowerCase();
+  if (
+    /^More like\s+/i.test(title) ||
+    /\b(movies?|films?|shows?|series|tv|anime)\b/i.test(title) ||
+    /영화|시리즈|드라마|애니/.test(title)
+  ) {
+    return title;
+  }
+
+  let kind = "";
+  let singular = "";
+  if (typeLower === "movie") {
+    kind = "Movies";
+    singular = "Movie";
+  } else if (typeLower === "series") {
+    kind = "Series";
+    singular = "Series";
+  } else if (typeLower === "anime") {
+    kind = "Anime";
+    singular = "Anime";
+  } else if (typeLower) {
+    kind = typeLower.charAt(0).toUpperCase() + typeLower.slice(1);
+    singular = kind;
+  } else {
+    return title || "Catalog";
+  }
+
+  if (!title) return kind;
+  if (/^for you$/i.test(title)) return `${kind} for You`;
+  if (/^top picks for you$/i.test(title)) return `Top ${singular} Picks`;
+  if (/^recommended for you$/i.test(title)) return `Recommended ${kind}`;
+  if (/\s+in\s+/i.test(title)) return title.replace(/\s+in\s+/i, ` ${kind} in `);
+  if (/\s+on\s+/i.test(title)) return title.replace(/\s+on\s+/i, ` ${kind} on `);
+  if (/\s+now$/i.test(title)) return title.replace(/\s+now$/i, ` ${kind}`);
+  return `${title} ${kind}`;
+}
+
 export async function fetchCatalog(
   addon: StremioAddon,
   type: string,

@@ -11,6 +11,7 @@ import {
 import { validateTargetScript } from "./scriptValidation";
 import { compareSemver } from "./updater";
 import { isCamRelease, isSampleOrExtra } from "./streamsResolver";
+import { formatCatalogRailTitle } from "./stremio";
 
 describe("@vesper/core cross-platform parity fixtures", () => {
   for (const tc of streamFixtures.cases) {
@@ -85,5 +86,20 @@ describe("@vesper/core cross-platform parity fixtures", () => {
     expect(isCamRelease("Cam.2018.1080p.NF.WEB-DL.mkv", "Cam")).toBe(false);
     expect(isCamRelease("Movie.2025.HDCAM.x264.mkv", "Some Movie")).toBe(true);
     expect(isSampleOrExtra("Trailer.Park.Boys.S01E01.1080p.mkv", "Trailer Park Boys")).toBe(false);
+  });
+
+  it("formatCatalogRailTitle qualifies ambiguous catalog headings with media type", () => {
+    expect(formatCatalogRailTitle("New", "movie")).toBe("New Movies");
+    expect(formatCatalogRailTitle("New", "series")).toBe("New Series");
+    expect(formatCatalogRailTitle("Featured", "movie")).toBe("Featured Movies");
+    expect(formatCatalogRailTitle("Featured", "series")).toBe("Featured Series");
+    expect(formatCatalogRailTitle("Popular", "series")).toBe("Popular Series");
+    expect(formatCatalogRailTitle("Popular Movies", "movie")).toBe("Popular Movies");
+    expect(formatCatalogRailTitle("Trending Now", "movie")).toBe("Trending Movies");
+    expect(formatCatalogRailTitle("Popular on Netflix", "series")).toBe("Popular Series on Netflix");
+    expect(formatCatalogRailTitle("Because you watched Dune", "movie")).toBe("More like Dune");
+    expect(formatCatalogRailTitle("", "movie", "Cinemeta")).toBe("Cinemeta Movies");
+    expect(formatCatalogRailTitle("", "series")).toBe("Series");
+    expect(formatCatalogRailTitle("Creative", "movie")).toBe("Creative Movies");
   });
 });

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Info, ListFilter, Play, Star, X } from "lucide-react";
 import { PosterCard } from "../components/PosterCard";
 import { useI18n } from "../i18n";
+import { formatCatalogRailTitle } from "@vesper/core/stremio";
 import type { MetaPreview } from "@vesper/core/types";
 
 export interface CatalogRail {
@@ -31,6 +32,13 @@ interface Props {
   onShowSources: (item: MetaPreview) => void;
   onRemoveContinue?: (item: MetaPreview) => void;
   onContinueMenu?: (item: MetaPreview) => void;
+}
+
+function resolveRailDisplayTitle(rail: CatalogRail): string {
+  const hasMovie = rail.items.some((x) => x.type === "movie");
+  const hasSeries = rail.items.some((x) => x.type === "series");
+  const inferredType = hasMovie && !hasSeries ? "movie" : hasSeries && !hasMovie ? "series" : undefined;
+  return formatCatalogRailTitle(rail.title, inferredType);
 }
 
 function inferRailTypeLabel(rail: CatalogRail, t: (k: any) => string): string {
@@ -397,13 +405,14 @@ const CatalogRailsSection: React.FC<RailsSectionProps> = React.memo(
       )}
 
       {rails.map((rail, rIdx) => {
+        const displayTitle = resolveRailDisplayTitle(rail);
         const typeLabel = inferRailTypeLabel(rail, t);
         const visibleCount = Math.min(rail.items.length, 20);
         return (
           <section key={`${rail.title}-${rIdx}`} className="rail-section">
             <div className="rail-header">
               <div className="rail-header-left">
-                <h2 className="rail-title">{tCatalogTitle(rail.title)}</h2>
+                <h2 className="rail-title">{tCatalogTitle(displayTitle)}</h2>
                 {typeLabel && <span className="rail-type-pill">{typeLabel}</span>}
                 <span className="rail-meta-pill">{visibleCount}</span>
               </div>

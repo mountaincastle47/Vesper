@@ -120,19 +120,36 @@ internal fun discoverChipIndex(keys: List<String>, remembered: String?, type: St
 internal fun isStripRtl(supportsRtl: Boolean, configLayoutDirection: Int): Boolean =
     supportsRtl && configLayoutDirection == View.LAYOUT_DIRECTION_RTL
 
+private val TV_WORD_REGEX = Regex("\\btv\\b", RegexOption.IGNORE_CASE)
+private val KO_MEDIA_TYPE_REGEX = Regex("영화|시리즈|드라마|애니")
+
 internal fun homeSectionTitle(title: String, isMovie: Boolean): String {
-    if (title.contains("movie", true) || title.contains("film", true) ||
-        title.contains("show", true) || title.contains("series", true)) return title
+    val trimmed = title.trim()
+    if (trimmed.contains("movie", true) || trimmed.contains("film", true) ||
+        trimmed.contains("show", true) || trimmed.contains("series", true) ||
+        trimmed.contains("anime", true) || TV_WORD_REGEX.containsMatchIn(trimmed) ||
+        KO_MEDIA_TYPE_REGEX.containsMatchIn(trimmed)) return trimmed
     val kind = if (isMovie) "Movies" else "Shows"
     val singular = if (isMovie) "Movie" else "Show"
+    if (trimmed.isEmpty()) return kind
     return when {
-        title.equals("For you", true) -> if (isMovie) "Movies for you" else "Shows for you"
-        title.equals("Top Picks for You", true) -> "Top $singular Picks"
-        title.equals("Recommended for You", true) -> "Recommended $kind"
-        title.contains(" in ", true) -> title.replace(" in ", " $kind in ", ignoreCase = true)
-        title.contains(" on ", true) -> title.replace(" on ", " $kind on ", ignoreCase = true)
-        title.endsWith(" Now", true) -> title.removeSuffix(" Now") + " $kind"
-        else -> "$title $kind"
+        trimmed.equals("For you", true) -> if (isMovie) "Movies for you" else "Shows for you"
+        trimmed.equals("Top Picks for You", true) -> "Top $singular Picks"
+        trimmed.equals("Recommended for You", true) -> "Recommended $kind"
+        trimmed.contains(" in ", true) -> trimmed.replace(" in ", " $kind in ", ignoreCase = true)
+        trimmed.contains(" on ", true) -> trimmed.replace(" on ", " $kind on ", ignoreCase = true)
+        trimmed.endsWith(" Now", true) -> trimmed.removeSuffix(" Now") + " $kind"
+        else -> "$trimmed $kind"
+    }
+}
+
+internal fun qualifyCatalogRowTitle(rawName: String, type: String): String {
+    val cleaned = rawName.trim()
+    if (cleaned.startsWith("More like ", ignoreCase = true)) return cleaned
+    return when (type.trim().lowercase()) {
+        "movie" -> homeSectionTitle(cleaned, isMovie = true)
+        "series" -> homeSectionTitle(cleaned, isMovie = false)
+        else -> if (cleaned.isNotEmpty()) cleaned else type.trim().replaceFirstChar { it.uppercase() }
     }
 }
 
