@@ -48,8 +48,8 @@ class ProfilesActivity : Screen() {
         if (intent.getBooleanExtra(UNLOCK, false)) {
             val pins = profiles.mapNotNull { it.pin }
             if (pins.isEmpty()) { setResult(RESULT_OK); return finish() }
-            return askPin(getString(R.string.clear_storage_title), { setResult(RESULT_CANCELED); finish() }) { typed ->
-                (typed in pins).also { ok -> if (ok) { setResult(RESULT_OK); finish() } }
+            return askPin(getString(R.string.clear_storage_title), { setResult(RESULT_CANCELED); if (!isFinishing) finish() }) { typed ->
+                pins.any { Profiles.matchesPin(it, typed) }.also { ok -> if (ok) { setResult(RESULT_OK); if (!isFinishing) finish() } }
             }
         }
         val pick = intent.getBooleanExtra("pick", false)
@@ -105,7 +105,7 @@ class ProfilesActivity : Screen() {
         if (hasValidTitleId(intent)) startActivities(arrayOf(home,
             Intent(intent).setClass(this, DetailsActivity::class.java).setFlags(0)))
         else startActivity(home)
-        finish()
+        if (!isFinishing) finish()
     }
 
     private fun clearWatchNextAfterInvalidation() {
@@ -119,7 +119,7 @@ class ProfilesActivity : Screen() {
     private fun showPicker() {
         ++signInGeneration // a sign-in still on the way is left behind
         val profiles = Profiles.all(this)
-        // Opened from inside an unlocked profile (Switch profile, Manage profiles): Back returns to it instead of leaving Alder.
+        // Opened from inside an unlocked profile (Switch profile, Manage profiles): Back returns to it instead of leaving Vesper.
         val current = pickerReturnProfile(profiles, originProfileId)
         backTo = current?.let { { enter(it) } }
         nameInput = null
@@ -261,7 +261,7 @@ class ProfilesActivity : Screen() {
     /** Runs [then] straight away, or once the profile's PIN is typed, so a locked profile can't be changed around it. */
     private fun withPin(p: Profile, then: () -> Unit) {
         val pin = p.pin ?: return then()
-        askPin(getString(R.string.profiles_enter_pin, p.name), ::showPicker) { (it == pin).also { ok -> if (ok) then() } }
+        askPin(getString(R.string.profiles_enter_pin, p.name), ::showPicker) { Profiles.matchesPin(pin, it).also { ok -> if (ok) then() } }
     }
 
     private fun setPin(p: Profile) {
@@ -758,7 +758,7 @@ class ProfilesActivity : Screen() {
             ?: return showReady(profile)
         val configure = Uri.parse(watchly.transportUrl).let { "${it.scheme}://${it.authority}/configure" }
         val qr = ImageView(this).apply { setImageBitmap(qrBitmap(configure, dp(220))) }
-        val done = onboardingButton(getString(R.string.profiles_continue_to_alder)).apply { setOnClickListener { openHome(profile) } }
+        val done = onboardingButton(getString(R.string.profiles_continue_to_vesper)).apply { setOnClickListener { openHome(profile) } }
         val steps = column(Gravity.START,
             text(getString(R.string.profiles_recommendations, profile.name), SERIF_TITLE, bold = true, serif = true),
             text(getString(R.string.profiles_watchly_steps, profile.name), BODY, color = TEXT_3).marginTop(16),
@@ -774,7 +774,7 @@ class ProfilesActivity : Screen() {
 
     private fun showReady(profile: Profile) {
         backTo = { openHome(profile) }
-        val done = onboardingButton(getString(R.string.profiles_continue_to_alder)).apply { setOnClickListener { openHome(profile) } }
+        val done = onboardingButton(getString(R.string.profiles_continue_to_vesper)).apply { setOnClickListener { openHome(profile) } }
         setWindowed(onboardingFrame(step(3, 3), 3, 3, column(Gravity.CENTER,
             onboardingAvatar(profile.name.take(1).uppercase(), 100, profile.color),
             text(profile.name, SERIF_TITLE, serif = true).marginTop(12)

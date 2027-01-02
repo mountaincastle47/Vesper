@@ -69,7 +69,7 @@ import androidx.compose.ui.unit.dp
 import dev.vesper.ui.VesperColors
 import dev.vesper.ui.VesperTheme
 import dev.vesper.ui.PosterCard
-import dev.vesper.ui.initAlderNetworkAndCache
+import dev.vesper.ui.initVesperNetworkAndCache
 import dev.vesper.ui.setupEdgeToEdgeDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -109,7 +109,7 @@ class SearchActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setupEdgeToEdgeDark()
-        initAlderNetworkAndCache(this)
+        initVesperNetworkAndCache(this)
         val authKey = Profiles.active(this)?.authKey ?: return finish()
 
         setContent {
@@ -193,7 +193,7 @@ fun SearchScreen(
         loading = true
         error = null
         val res = withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val addons = Stremio.addons(authKey)
                 val answers = coroutineScope {
                     addons.map { addon ->
@@ -201,12 +201,18 @@ fun SearchScreen(
                     }.awaitAll()
                 }.toTypedArray()
                 val combined = searchAnswersInAddonOrder(answers).distinctBy { it.id }
-                rankSearchTitles(
-                    items = combined,
-                    query = q,
-                    rating = { it.rating?.toDoubleOrNull() },
-                    title = { it.name },
+                Result.success(
+                    rankSearchTitles(
+                        items = combined,
+                        query = q,
+                        rating = { it.rating?.toDoubleOrNull() },
+                        title = { it.name },
+                    )
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Result.failure(t)
             }
         }
         loading = false

@@ -473,7 +473,21 @@ object SmartSubtitlePicker {
             "el", "gre", "ell" -> { c -> c in '\u0370'..'\u03FF' }
             else -> return true
         }
-        val cleaned = text
+        val bodyText = when {
+            "[script info]" in text.lowercase(Locale.US) && "dialogue:" in text.lowercase(Locale.US) ->
+                text.lineSequence()
+                    .map { it.trimStart() }
+                    .filter { it.startsWith("Dialogue:", ignoreCase = true) }
+                    .mapNotNull { line ->
+                        val parts = line.substringAfter(':').split(',', limit = 10)
+                        parts.getOrNull(9)?.replace("\\N", " ")?.replace("\\n", " ")
+                    }
+                    .joinToString("\n")
+            "<sami" in text.lowercase(Locale.US) || "<sync " in text.lowercase(Locale.US) ->
+                SmiConverter.toSrt(text)
+            else -> text
+        }
+        val cleaned = bodyText
             .replace(Regex("<[^>]+>"), " ")
             .replace(Regex("\\{[^}]*\\}"), " ")
             .take(4000)
@@ -509,11 +523,12 @@ object SmartSubtitlePicker {
         }
 
         val isSmi = "<sami" in lower || "<sync " in lower
-        val normalized = if (isSmi) SmiConverter.toSrt(decoded) else decoded
+        val rawNormalized = if (isSmi) SmiConverter.toSrt(decoded) else decoded
+        val isVtt = !isSmi && trimmed.startsWith("WEBVTT")
+        val normalized = SubtitleFiles.sanitizeSrtVtt(rawNormalized, isVtt)
         if (!validateTargetScript(normalized, lang)) {
             return Result.failure(IllegalArgumentException("Script mismatch for $lang"))
         }
-        val isVtt = !isSmi && trimmed.startsWith("WEBVTT")
         val ext = if (isVtt) "vtt" else "srt"
 
         var cueCount = 0
@@ -651,21 +666,13 @@ object SmartSubtitlePicker {
     }
 
     private fun collectCueIntervalsMs(text: String): List<Pair<Long, Long>> {
-        val list = ArrayList<Pair<Long, Long>>()
-        for (line in text.lines()) {
-            val arrow = line.indexOf("-->")
-            if (arrow > 0) {
-                val left = line.substring(0, arrow)
-                val right = line.substring(arrow + 3).trimStart().takeWhile { !it.isWhitespace() }
-                val start = parseSrtTimestampMs(left)
-                val end = parseSrtTimestampMs(right)
-                if (start != null && end != null && end > start + 80L && (end - start) <= 25_000L) {
-                    list += start to end
-                }
-            }
+        val parsed = LiveSubtitleAutoSyncer.parseCues(text)
+        if (parsed.isNotEmpty()) {
+            return parsed.filterNot { LiveSubtitleAutoSyncer.isSdhCueText(it.text) }
+                .ifEmpty { parsed }
+                .map { it.startMs to it.endMs }
         }
-        list.sortBy { it.first }
-        return list
+        return emptyList()
     }
 
     private fun mergeIntervalsMs(intervals: List<Pair<Long, Long>>): Pair<List<Pair<Long, Long>>, Long> {
@@ -959,7 +966,12 @@ object SmartSubtitlePicker {
         if (!strong && !normal) return null
 
         val scaleChanged = abs(bestScale - 1.0) > 0.005
-        val offsetChanged = abs(bestOffsetMs) >= 80L
+        // Zero-bias guard: if offset=0 at 1.0x already aligns strongly, don't shift.
+        if (!scaleChanged && abs(bestOffsetMs) >= 150L) {
+            val (zeroSc, _) = speechF1ScoreMs(rMerged, rTotal, rStarts, tCues, 0L)
+            if (zeroSc >= 0.45 && zeroSc >= bestScore - 0.12) return null
+        }
+        val offsetChanged = abs(bestOffsetMs) >= 150L
         if (!scaleChanged && !offsetChanged) return null
 
         val note = when {
@@ -1014,25 +1026,28 @@ object SmartSubtitlePicker {
         val rankedAll = rankCandidates(candidates, releaseText, videoId, videoFps, titleName)
         val filtered = rankedAll.filterNot { it.url in skipUrls }.ifEmpty { rankedAll }
         val outDir = File(cacheDir, "verified_subs").apply { mkdirs() }
+        // Prune verified subtitle cache entries older than 7 days.
+        val weekAgo = System.currentTimeMillis() - 7L * 24 * 3600_000L
+        outDir.listFiles()?.filter { it.lastModified() < weekAgo }?.forEach { runCatching { it.delete() } }
 
         fun downloadBytes(u: String): ByteArray? = runCatching {
             if (u.startsWith("file://")) {
-                File(Uri.parse(u).path ?: return@runCatching null).readBytes()
+                File(Uri.parse(u).path ?: return@runCatching null).inputStream().use { it.readLimited(16 * 1024 * 1024) }
             } else {
-                val conn = java.net.URL(u).openConnection() as java.net.HttpURLConnection
-                conn.connectTimeout = 5_000
-                conn.readTimeout = 6_000
-                conn.instanceFollowRedirects = true
-                conn.setRequestProperty("User-Agent", "Vesper/1.0")
-                if (conn.responseCode !in 200..299) {
-                    conn.disconnect()
-                    return@runCatching null
-                }
-                conn.inputStream.use { it.readBytes() }.also { conn.disconnect() }
+                Http.bytes(u, strict = true, cache = false)
             }
         }.getOrNull()
 
-        var refTextCache: String? = null
+        fun fetchRefText(u: String): String? {
+            val (refRaw, refHint) = SubtitleDecoder.rawSubtitleUrl(u)
+            val refBytes = if (refRaw != u) downloadBytes(refRaw) ?: downloadBytes(u) else downloadBytes(u)
+            return refBytes?.let {
+                val unpacked = runCatching { SubtitleFiles.unpack(it) }.getOrDefault(it)
+                SubtitleDecoder.decode(unpacked, null, refHint)
+            }
+        }
+
+        val refCache = HashMap<String, String>()
 
         for (candidate in filtered.take(6)) {
             val (rawUrl, sencHint) = SubtitleDecoder.rawSubtitleUrl(candidate.url)
@@ -1041,21 +1056,11 @@ object SmartSubtitlePicker {
             if ((verified.ext == "srt" || verified.ext == "vtt") && verified.resyncNote == null &&
                 !candidate.matchType.equals("h", true)
             ) {
-                val effectiveRefUrl = referenceUrl?.takeIf { it.isNotBlank() && it != candidate.url }
-                    ?: if (allSubsForConsensus.isNotEmpty()) {
-                        pickConsensusReferenceCandidates(allSubsForConsensus, candidate.url, originalLang, releaseText, videoId, 1).firstOrNull()?.url
-                    } else null
-                if (!effectiveRefUrl.isNullOrBlank()) {
-                    if (refTextCache == null) {
-                        val (refRaw, refHint) = SubtitleDecoder.rawSubtitleUrl(effectiveRefUrl)
-                        val refBytes = if (refRaw != effectiveRefUrl) downloadBytes(refRaw) ?: downloadBytes(effectiveRefUrl) else downloadBytes(effectiveRefUrl)
-                        refTextCache = refBytes?.let {
-                            val u = runCatching { SubtitleFiles.unpack(it) }.getOrDefault(it)
-                            SubtitleDecoder.decode(u, null, refHint)
-                        }
-                    }
-                    if (refTextCache != null) {
-                        val synced = autoSyncAgainstReference(verified.content, refTextCache!!)
+                val explicitRef = referenceUrl?.takeIf { it.isNotBlank() && it != candidate.url }
+                if (explicitRef != null) {
+                    val refText = refCache.getOrPut(explicitRef) { fetchRefText(explicitRef).orEmpty() }.takeIf { it.isNotEmpty() }
+                    if (refText != null) {
+                        val synced = autoSyncAgainstReference(verified.content, refText)
                         if (synced != null) {
                             val (scale, offsetMs, note) = synced
                             verified = verified.copy(
@@ -1064,10 +1069,41 @@ object SmartSubtitlePicker {
                             )
                         }
                     }
+                } else if (allSubsForConsensus.isNotEmpty()) {
+                    // Require >= 2 agreeing reference files (within +/-500ms and same scale) so a single mismatched addon sub never corrupts sync.
+                    val refCands = pickConsensusReferenceCandidates(allSubsForConsensus, candidate.url, originalLang, releaseText, videoId, 3)
+                    if (refCands.size >= 2) {
+                        val results = refCands.mapNotNull { rc ->
+                            val txt = refCache.getOrPut(rc.url) { fetchRefText(rc.url).orEmpty() }.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                            autoSyncAgainstReference(verified.content, txt)
+                        }
+                        if (results.size >= 2) {
+                            val agreed = results.firstOrNull { a ->
+                                results.count { b -> abs(a.first - b.first) < 0.005 && abs(a.second - b.second) <= 500L } >= 2
+                            }
+                            if (agreed != null) {
+                                val (scale, offsetMs, note) = agreed
+                                verified = verified.copy(
+                                    content = applyScaleAndOffset(verified.content, verified.ext == "vtt", scale, offsetMs),
+                                    resyncNote = note,
+                                )
+                            }
+                        }
+                    }
                 }
             }
             val outFile = File(outDir, "sub2_${candidate.url.hashCode().toUInt()}.${verified.ext}")
-            outFile.writeText(verified.content, Charsets.UTF_8)
+            val tmpFile = File.createTempFile("sub2_", ".tmp", outDir)
+            try {
+                tmpFile.writeText(verified.content, Charsets.UTF_8)
+                if (!tmpFile.renameTo(outFile)) {
+                    outFile.writeText(verified.content, Charsets.UTF_8)
+                    tmpFile.delete()
+                }
+            } catch (e: Exception) {
+                tmpFile.delete()
+                throw e
+            }
             val localSub = candidate.copy(url = Uri.fromFile(outFile).toString())
             return PickedSubtitle(localSub, verified.cueCount, verified.resyncNote, candidate.url, verified.content)
         }

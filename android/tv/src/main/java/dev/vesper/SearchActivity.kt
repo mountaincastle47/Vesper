@@ -118,7 +118,7 @@ class SearchActivity : Screen() {
         artBack = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
         val width = resources.displayMetrics.widthPixels / resources.displayMetrics.density
         val height = resources.displayMetrics.heightPixels / resources.displayMetrics.density
-        val root = FrameLayout(this).apply { setBackgroundColor(BASE); clipChildren = false }
+        val root = FrameLayout(this).apply { setBackgroundColor(bgColor); clipChildren = false }
         root.addView(artBack, FrameLayout.LayoutParams(-1, -1))
         root.addView(art, FrameLayout.LayoutParams(-1, -1))
         root.addView(View(this).apply {

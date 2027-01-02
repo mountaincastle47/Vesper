@@ -72,7 +72,7 @@ object Updates {
 
     /**
      * Opens Android's page for letting Vesper install apps. False when this TV has no such page (some Fire TV models
-     * keep it under Developer options instead): starting it there crashed Alder.
+     * keep it under Developer options instead): starting it there crashed Vesper.
      */
     fun askToInstall(c: Context): Boolean = try {
         if (Build.VERSION.SDK_INT >= 26) {
@@ -100,18 +100,22 @@ object Updates {
             try {
                 // Timeouts: a stalled download used to wait forever with no word. A short file (a dropped connection)
                 // is refused here, before Android's installer calls it a package it can't parse.
-                // Only Alder's own GitHub releases, over https; Android's same-key check is the second guard.
+                // Only Vesper's own GitHub releases, over https; Android's same-key check is the second guard.
                 if (!release.apk.startsWith("https://github.com/")) throw java.io.IOException("not a GitHub download")
-                val c = URL(release.apk).openConnection() as java.net.HttpURLConnection
-                c.useCaches = false // 30 MB that would push pictures out of the response cache
-                c.connectTimeout = 15_000
-                c.readTimeout = 30_000
-                if (c.responseCode !in 200..299) throw java.io.IOException("HTTP ${c.responseCode}")
-                val expected = if (Build.VERSION.SDK_INT >= 24) c.contentLengthLong else c.contentLength.toLong()
-                val written = c.inputStream.use { input ->
-                    session.openWrite("Vesper.apk", 0, -1).use { out -> input.copyTo(out).also { session.fsync(out) } }
+                val conn = URL(release.apk).openConnection() as java.net.HttpURLConnection
+                try {
+                    conn.useCaches = false // 30 MB that would push pictures out of the response cache
+                    conn.connectTimeout = 15_000
+                    conn.readTimeout = 30_000
+                    if (conn.responseCode !in 200..299) throw java.io.IOException("HTTP ${conn.responseCode}")
+                    val expected = if (Build.VERSION.SDK_INT >= 24) conn.contentLengthLong else conn.contentLength.toLong()
+                    val written = conn.inputStream.use { input ->
+                        session.openWrite("Vesper.apk", 0, -1).use { out -> input.copyTo(out).also { session.fsync(out) } }
+                    }
+                    if (expected > 0 && written != expected) throw java.io.IOException("download cut short: $written of $expected bytes")
+                } finally {
+                    conn.disconnect()
                 }
-                if (expected > 0 && written != expected) throw java.io.IOException("download cut short: $written of $expected bytes")
             } catch (e: Exception) {
                 session.abandon()
                 throw e
@@ -133,7 +137,7 @@ object Updates {
                 PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> {}
                 else -> {
                     android.util.Log.w("Vesper", "update install failed: $status ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
-                    Toast.makeText(c, "Couldn't install the update", Toast.LENGTH_LONG).show()
+                    Toast.makeText(c, c.getString(dev.vesper.core.R.string.updates_install_failed), Toast.LENGTH_LONG).show()
                 }
             }
         }

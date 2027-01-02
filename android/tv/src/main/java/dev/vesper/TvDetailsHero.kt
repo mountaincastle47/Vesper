@@ -318,17 +318,22 @@ internal fun DetailsActivity.addWatch(m: Meta, stack: LinearLayout) {
     val canRemoveContinue = resumeAt > 0 || (item != null && Library.nextEpisodePending(item!!))
     val removeContinue = if (canRemoveContinue) iconButton("✕", getString(R.string.action_remove_from_continue)) {
         val current = item ?: return@iconButton
+        val libraryId = current.optString("_id").ifBlank { metaId }
         background({
             val all = Stremio.savedLibrary(key).orEmpty()
             val updated = Library.hideMatchingFromContinueWatching(all, current).map { it.first }
             Stremio.saveLibrary(key, updated)
-            updated.firstOrNull { it.optString("_id") == metaId } ?: updated.first()
+            val hid = Settings.hidden(this@addWatch)
+            hid.put(libraryId, JSONObject().put("name", m.name).put("timeOffset", resumeAt))
+            Settings.setHidden(this@addWatch, hid)
+            WatchNext.invalidate()
+            updated.firstOrNull { it.optString("_id") == libraryId } ?: current
         }) { result ->
             result.onSuccess { rewound ->
                 if (!isFinishing) {
                     itemChangedHere = true
                     item = rewound
-                    showHero(m)
+                    showHero(m, preferredFocus = HeroFocusState(HeroControlFocus.PLAY))
                 }
             }
         }
@@ -365,7 +370,11 @@ internal fun DetailsActivity.buildMetadataRow(m: Meta, detailed: Boolean): Linea
     } else {
         listOfNotNull(seasonCount ?: m.runtime)
     }
-    val facts = (listOfNotNull(m.year, genreText) + lengthParts).joinToString(DOT)
+    val cleanYear = m.year?.let { yr ->
+        val parts = yr.split('–', '-').map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size == 2 && parts[0] == parts[1]) parts[0] else yr
+    }
+    val facts = (listOfNotNull(cleanYear, genreText) + lengthParts).joinToString(DOT)
     return LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
         certificate?.let { cert ->

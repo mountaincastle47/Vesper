@@ -3,6 +3,7 @@ export * from "./tvNavHelpers";
 export * from "./hooks/useMetadataEnrichment";
 export * from "./hooks/useDebouncedSearch";
 export * from "./components/ErrorBoundary";
+export * from "./components/ConfirmModal";
 export * from "./components/VolumeIcon";
 export * from "./components/TvSelect";
 export * from "./components/PosterCard";

@@ -15,7 +15,7 @@ class SettingsActivity : androidx.appcompat.app.AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setupEdgeToEdgeDark()
-        dev.vesper.ui.initAlderNetworkAndCache(this)
+        dev.vesper.ui.initVesperNetworkAndCache(this)
         setContent {
             dev.vesper.ui.VesperTheme {
                 androidx.compose.material3.Scaffold(

@@ -217,7 +217,7 @@ class LiveSubtitleAutoSyncerTest {
 
     @Test
     fun realWorldNoCountryForOldMenIfPresentOnHost() {
-        val temp = File(System.getProperty("java.io.tmpdir"), "alder_subs")
+        val temp = File(System.getProperty("java.io.tmpdir"), "vesper_subs")
         val en = File(temp, "verified_a49d72ef58b60f13.vtt")
         val ko = File(temp, "verified_c50bcbb6099340c2.srt")
         if (!en.exists() || !ko.exists()) return
@@ -422,5 +422,82 @@ Final line before 5m53s credits
             "https://s/hash",
             SmartSubtitlePicker.pickBestReference(withHash, "https://s/target", "Movie.2160p.WEB-DL.NTb.mkv", "tt123")?.url,
         )
+    }
+
+    @Test
+    fun sdhNoiseImmunity_doesNotCorruptLockedSync() {
+        LiveSubtitleAutoSyncer.clearSessionCache()
+        val embSrt = buildRealisticMovieSrt(seed = 314L, cueCount = 160)
+        val extSrt = buildRealisticMovieSrt(seed = 314L, cueCount = 160, offsetMs = -5_000L)
+        val embCues = LiveSubtitleAutoSyncer.parseCues(embSrt)
+
+        val syncer = LiveSubtitleAutoSyncer()
+        syncer.loadExternal(extSrt)
+        for (c in embCues.subList(10, 18)) {
+            syncer.onEmbeddedCue(c.startMs, c.endMs, text = "Hello there")
+        }
+        assertTrue("Expected initial lock near +5000ms, got ${syncer.autoOffsetMs}", abs(syncer.autoOffsetMs - 5_000L) <= 250L)
+
+        // Feed pure-SDH cues at totally wrong timestamps — must be ignored and never shift offset.
+        val before = syncer.autoOffsetMs
+        val lastT = embCues[18].endMs
+        for (k in 0 until 6) {
+            val s = lastT + 2_000L + k * 2_500L
+            assertNull(syncer.onEmbeddedCue(s, s + 1_500L, text = "[door creaking]"))
+            assertNull(syncer.onEmbeddedCue(s + 1_600L, s + 2_200L, text = "♪ eerie music ♪"))
+        }
+        assertEquals("Locked offset must stay untouched by SDH cues", before, syncer.autoOffsetMs)
+    }
+
+    @Test
+    fun preSyncedAndZeroBias_keepsAlreadySyncedSubtitleAtZero() {
+        LiveSubtitleAutoSyncer.clearSessionCache()
+        val srt = buildRealisticMovieSrt(seed = 512L, cueCount = 120)
+        val embCues = LiveSubtitleAutoSyncer.parseCues(srt)
+
+        val syncer = LiveSubtitleAutoSyncer()
+        syncer.loadExternal(srt, initialOffsetMs = 0L, preSynced = true)
+        assertEquals(0L, syncer.appliedOffsetOrNull())
+        for (c in embCues.subList(5, 20)) {
+            syncer.onEmbeddedCue(c.startMs, c.endMs, text = "Spoken line")
+        }
+        assertEquals("Already-synced subtitle must remain at 0ms", 0L, syncer.autoOffsetMs)
+    }
+
+    @Test
+    fun midStreamStepDesync_recoversAfterMultiCueConfirmation() {
+        LiveSubtitleAutoSyncer.clearSessionCache()
+        val embSrt = buildRealisticMovieSrt(seed = 2027L, cueCount = 220)
+        val embCues = LiveSubtitleAutoSyncer.parseCues(embSrt)
+        // Build an external subtitle that is in sync (0ms) for cues 0..69, then steps by -6000ms (needs +6000ms offset) from cue 70 onward.
+        val steppedSrt = buildString {
+            embCues.forEachIndexed { idx, c ->
+                val shift = if (idx >= 70) -6_000L else 0L
+                val s = (c.startMs + shift).coerceAtLeast(0L)
+                val e = (c.endMs + shift).coerceAtLeast(s + 200L)
+                fun fmt(ms: Long): String {
+                    val h = ms / 3_600_000L
+                    val m = (ms % 3_600_000L) / 60_000L
+                    val sec = (ms % 60_000L) / 1_000L
+                    val rem = ms % 1_000L
+                    return "%02d:%02d:%02d,%03d".format(java.util.Locale.US, h, m, sec, rem)
+                }
+                append(idx + 1).append('\n')
+                append(fmt(s)).append(" --> ").append(fmt(e)).append('\n')
+                append("Line ${idx + 1}\n\n")
+            }
+        }
+        val syncer = LiveSubtitleAutoSyncer()
+        syncer.loadExternal(steppedSrt)
+        for (c in embCues.subList(10, 18)) {
+            syncer.onEmbeddedCue(c.startMs, c.endMs, text = "Line")
+        }
+        assertEquals(0L, syncer.autoOffsetMs)
+
+        // Now feed post-step cues 72..92 spanning > 20s; should recover to ~+6000ms.
+        for (c in embCues.subList(72, 96)) {
+            syncer.onEmbeddedCue(c.startMs, c.endMs, text = "Line")
+        }
+        assertTrue("Expected recovery to ~+6000ms, got ${syncer.autoOffsetMs}ms", abs(syncer.autoOffsetMs - 6_000L) <= 350L)
     }
 }

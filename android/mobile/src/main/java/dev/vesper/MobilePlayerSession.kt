@@ -132,7 +132,7 @@ import androidx.media3.ui.PlayerView
 import dev.vesper.ui.VesperColors
 import dev.vesper.ui.VesperTheme
 import dev.vesper.ui.formatDurationMs
-import dev.vesper.ui.initAlderNetworkAndCache
+import dev.vesper.ui.initVesperNetworkAndCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -177,6 +177,13 @@ internal fun PlayerActivity.loadInitialSources() {
                 sourcesQueue.addAll(list)
                 sourceIndex = 0
                 openCurrentSource(resumePositionMs)
+            } else if (list.isNotEmpty()) {
+                val existingUrls = sourcesQueue.mapNotNull { it.stream.url ?: it.stream.torrent?.toString() }.toHashSet()
+                val extras = list.filter { src ->
+                    val k = src.stream.url ?: src.stream.torrent?.toString()
+                    k != null && existingUrls.add(k)
+                }
+                if (extras.isNotEmpty()) sourcesQueue.addAll(extras)
             }
         },
         onFallback = {
@@ -188,6 +195,10 @@ internal fun PlayerActivity.loadInitialSources() {
 
 internal fun PlayerActivity.openCurrentSource(positionMs: Long) {
     val attempt = sourcesQueue.getOrNull(sourceIndex) ?: return
+    liveAutoSyncer.clear()
+    speechVadProcessor?.enabled = false
+    externalSubActiveState = false
+    externalSubLinesState = emptyList()
     currentStream = attempt.stream
     isBufferingState = true
     errorMessageState = null
@@ -323,13 +334,14 @@ internal fun PlayerActivity.pickBestSubtitleForLanguage(
                 triedSubUrlsState = skipUrls + picked.sourceUrl
                 val syncTag = picked.resyncNote?.let { " \u00B7 $it" }.orEmpty()
                 subPickerStatusState = "${group.name} \u00B7 ${picked.subtitle.addon} (${picked.cueCount})$syncTag"
-                activateExternalSubtitle(picked.subtitle, picked.content)
+                val preSynced = picked.resyncNote != null || picked.subtitle.matchType == "h"
+                activateExternalSubtitle(picked.subtitle, picked.content, preSynced = preSynced)
             }
         }
     }
 }
 
-internal fun PlayerActivity.activateExternalSubtitle(sub: Subtitle, content: String) {
+internal fun PlayerActivity.activateExternalSubtitle(sub: Subtitle, content: String, preSynced: Boolean = false) {
     selectedAddonSubtitleState = sub
     activeEmbCueStartMs = -1L
     activeEmbCueText = ""
@@ -342,7 +354,7 @@ internal fun PlayerActivity.activateExternalSubtitle(sub: Subtitle, content: Str
     vadAnchorPosMs = -1L
     vadLastElapsedMs = -1L
     val cacheKey = "${currentStream?.url ?: videoId}|${sub.url}"
-    liveAutoSyncer.loadExternal(content, cacheKey = cacheKey, curPosMs = pos)
+    liveAutoSyncer.loadExternal(content, cacheKey = cacheKey, curPosMs = pos, preSynced = preSynced)
     externalSubActiveState = liveAutoSyncer.hasExternalSub
     if (isPlayerInit()) {
         externalSubLinesState = liveAutoSyncer.activeLinesAt(pos)
@@ -527,8 +539,12 @@ internal fun PlayerActivity.parseIntroDbMarkers(raw: String): List<Marker> = run
     val out = mutableListOf<Marker>()
     fun add(key: String, title: String, type: MarkerType) {
         json.optJSONObject(key)?.let { seg ->
-            val start = seg.optLong("start_ms", -1L)
-            val end = seg.optLong("end_ms", -1L)
+            val start = seg.optLong("start_ms", -1L).takeIf { it >= 0L }
+                ?: seg.optDouble("start_sec", -1.0).takeIf { it >= 0.0 }?.let { (it * 1000.0).toLong() }
+                ?: -1L
+            val end = seg.optLong("end_ms", -1L).takeIf { it >= 0L }
+                ?: seg.optDouble("end_sec", -1.0).takeIf { it >= 0.0 }?.let { (it * 1000.0).toLong() }
+                ?: -1L
             if (start >= 0L && end > start) out += Marker(start, title, type, end)
         }
     }
@@ -582,7 +598,7 @@ internal fun PlayerActivity.playEpisode(ep: Video, binge: Boolean = true) {
 }
 
 internal fun PlayerActivity.saveProgress(ended: Boolean) {
-    if (isTrailer) return
+    if (isTrailer || isLiveType(type)) return
     if (!ended && finishedSaved) return
     val key = authKey ?: return
     val dur = if (isPlayerInit()) player.duration.coerceAtLeast(0L) else 0L
@@ -606,11 +622,30 @@ internal fun PlayerActivity.saveProgress(ended: Boolean) {
     }
 }
 
-internal fun PlayerActivity.enterPip() {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        val params = PictureInPictureParams.Builder()
-            .setAspectRatio(Rational(16, 9))
-            .build()
-        runCatching { enterPictureInPictureMode(params) }
+internal fun PlayerActivity.buildPipParams(): PictureInPictureParams? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+    val fmt = if (isPlayerInit()) player.videoFormat else null
+    val ratio = if (fmt != null && fmt.width > 0 && fmt.height > 0) {
+        val raw = fmt.width.toFloat() / fmt.height.toFloat()
+        val clamped = raw.coerceIn(0.42f, 2.39f)
+        Rational((clamped * 1000f).toInt(), 1000)
+    } else {
+        Rational(16, 9)
     }
+    val builder = PictureInPictureParams.Builder().setAspectRatio(ratio)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        builder.setAutoEnterEnabled(isPlayerInit() && player.isPlaying)
+    }
+    return builder.build()
+}
+
+internal fun PlayerActivity.enterPip() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val params = buildPipParams() ?: return
+    val lp = window.attributes
+    if (lp.screenBrightness >= 0f) {
+        lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        window.attributes = lp
+    }
+    runCatching { enterPictureInPictureMode(params) }
 }

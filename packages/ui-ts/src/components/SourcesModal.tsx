@@ -1,13 +1,14 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { Check, Play, X } from "lucide-react";
 import { useI18n } from "../i18n";
-import { focusInitialInUiScope } from "../tvNavHelpers";
+import { focusInitialInUiScope, isUiBackKey } from "../tvNavHelpers";
 import type { RankedStream } from "@vesper/core/types";
 
 export interface SourcesModalProps {
   title: string;
   streams: RankedStream[];
   loading: boolean;
+  error?: string | null;
   /** Optional platform header slot (e.g. Direct-Only badge or P2P toggle button). */
   headerExtra?: React.ReactNode;
   /** Optional platform empty-state hint (e.g. hint to enable P2P). */
@@ -22,6 +23,7 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
   title,
   streams,
   loading,
+  error,
   headerExtra,
   emptyHint,
   showPeerBadge = false,
@@ -29,11 +31,24 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
   onClose,
 }) => {
   const { t } = useI18n();
+  const modalRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const id = window.setTimeout(() => focusInitialInUiScope(), 30);
+    const id = window.setTimeout(() => focusInitialInUiScope(modalRef.current), 30);
     return () => window.clearTimeout(id);
   }, [loading, streams.length]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isUiBackKey(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
 
   const formatWarning = (s: RankedStream): string | null => {
     if (!s.codecWarningCode) return null;
@@ -48,7 +63,14 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={modalRef}
+        className="modal-card"
+        role="dialog"
+        aria-modal="true"
+        aria-label={t("sources.title", { title })}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" }}>
           <div style={{ marginRight: 16 }}>
             <h2 style={{ margin: 0, fontFamily: "var(--font-serif)", fontSize: 30, fontWeight: 400 }}>
@@ -60,7 +82,13 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
           </div>
           <div style={{ display: "flex", alignItems: "center" }}>
             {headerExtra}
-            <button type="button" className="nav-btn" aria-label={t("common.close")} onClick={onClose}>
+            <button
+              type="button"
+              className="nav-btn"
+              aria-label={t("common.close")}
+              data-autofocus={loading || streams.length === 0 ? "true" : undefined}
+              onClick={onClose}
+            >
               <X size={20} />
             </button>
           </div>
@@ -70,12 +98,18 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
           <div style={{ padding: "40px 0", textAlign: "center", color: "var(--text-muted)" }}>
             {t("sources.searching")}
           </div>
+        ) : error ? (
+          <div style={{ padding: "40px 0", textAlign: "center", color: "#f87171" }}>
+            <div>{error}</div>
+            {emptyHint}
+          </div>
         ) : streams.length === 0 ? (
           <div style={{ padding: "40px 0", textAlign: "center", color: "var(--text-muted)" }}>
             <div>{t("sources.empty")}</div>
             {emptyHint}
           </div>
         ) : (
+          <div className="sources-table-wrap" style={{ overflowX: "auto" }}>
           <table className="sources-table">
             <thead>
               <tr>
@@ -99,7 +133,7 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
                     data-autofocus={idx === 0 ? "true" : undefined}
                     onClick={() => onPick(idx)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") {
+                      if (e.key === "Enter" || e.keyCode === 13) {
                         e.preventDefault();
                         onPick(idx);
                       }
@@ -107,7 +141,7 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
                   >
                     <td>
                       <div style={{ display: "flex", flexWrap: "wrap" }}>
-                        <span className="badge-chip" style={{ marginRight: 4, marginBottom: 4 }}>{s.quality}</span>
+                        {s.quality && <span className="badge-chip" style={{ marginRight: 4, marginBottom: 4 }}>{s.quality}</span>}
                         {s.hdr && <span className="badge-chip" style={{ marginRight: 4, marginBottom: 4 }}>{s.hdr}</span>}
                         {s.audio && <span className="badge-chip" style={{ marginRight: 4, marginBottom: 4 }}>{s.audio}</span>}
                         {showPeerBadge && s.isP2P && (
@@ -143,6 +177,7 @@ export const SourcesModal: React.FC<SourcesModalProps> = ({
               })}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

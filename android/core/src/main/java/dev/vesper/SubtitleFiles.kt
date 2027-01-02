@@ -35,9 +35,9 @@ object SubtitleFiles {
         }
         val (rawUrl, sencHint) = SubtitleDecoder.rawSubtitleUrl(sub.url)
         val rawBytes = if (rawUrl != sub.url) {
-            runCatching { Http.bytes(rawUrl, strict = true) }.getOrElse { Http.bytes(sub.url, strict = true) }
+            runCatching { Http.bytes(rawUrl, strict = true, cache = false) }.getOrElse { Http.bytes(sub.url, strict = true, cache = false) }
         } else {
-            Http.bytes(sub.url, strict = true)
+            Http.bytes(sub.url, strict = true, cache = false)
         }
         val rawDecoded = decode(unpack(rawBytes), sub.lang, sencHint)
         val decoded = if (SmiConverter.isSmi(rawDecoded)) SmiConverter.toSrt(rawDecoded) else rawDecoded
@@ -158,7 +158,7 @@ object SubtitleFiles {
         bytes.size > 3 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() ->
             ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
                 generateSequence { zip.nextEntry }.firstOrNull { e ->
-                    !e.isDirectory && e.name.substringAfterLast('.').lowercase() in setOf("srt", "vtt", "ass", "ssa")
+                    !e.isDirectory && e.name.substringAfterLast('.').lowercase() in setOf("srt", "vtt", "ass", "ssa", "smi", "sami")
                 }?.let { zip.readLimited(MAX_SUBTITLE) } ?: error("no subtitle in the archive")
             }
         bytes.size > 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte() ->

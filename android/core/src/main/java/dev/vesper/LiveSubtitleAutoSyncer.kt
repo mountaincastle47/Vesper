@@ -83,9 +83,9 @@ class LiveSubtitleAutoSyncer {
     fun appliedOffsetOrNull(): Long? = appliedOffsetMs
 
     @Volatile private var extCues: List<Cue> = emptyList()
+    @Volatile private var syncExtCues: List<Cue> = emptyList()
     private val obsCues = ArrayList<Cue>(24)
     private var prevTop: PrevPeak? = null
-    private val locks = ArrayList<Anchor>(8)
     @Volatile private var appliedOffsetMs: Long? = null
     private var provisionalLock: Boolean = false
     @Volatile private var driftSlope: Double = 0.0
@@ -93,7 +93,14 @@ class LiveSubtitleAutoSyncer {
     @Volatile private var driftRefOffsetMs: Long = 0L
     private var currentCacheKey: String? = null
 
+    private var relockCandOffsetMs: Long? = null
+    private var relockConfirmCount: Int = 0
+    private var relockStartTMs: Long = 0L
+    private var justSeeked: Boolean = false
+    private val confirmedLocks = ArrayList<Anchor>(8)
+
     private val vadSamples = ArrayList<VadSample>(680)
+    private var vadSampleCounter: Int = 0
     private var vadLastCandMs: Long? = null
     private var vadLastCandAtMs: Long = 0L
     private var vadLocked: Boolean = false
@@ -103,14 +110,26 @@ class LiveSubtitleAutoSyncer {
     var onSyncUpdated: ((offsetMs: Long, status: String) -> Unit)? = null
 
     @Synchronized
-    fun loadExternal(content: String, initialOffsetMs: Long = 0L, cacheKey: String? = null, curPosMs: Long = 0L) {
+    fun loadExternal(
+        content: String,
+        initialOffsetMs: Long = 0L,
+        cacheKey: String? = null,
+        curPosMs: Long = 0L,
+        preSynced: Boolean = false,
+    ) {
         val parsed = parseCues(content)
         extCues = parsed
+        syncExtCues = parsed.filterNot { isSdhCueText(it.text) }.ifEmpty { parsed }
         hasExternalSub = parsed.isNotEmpty()
         obsCues.clear()
         prevTop = null
-        locks.clear()
+        relockCandOffsetMs = null
+        relockConfirmCount = 0
+        relockStartTMs = 0L
+        justSeeked = false
+        confirmedLocks.clear()
         vadSamples.clear()
+        vadSampleCounter = 0
         vadLastCandMs = null
         vadLastCandAtMs = 0L
         vadLocked = false
@@ -141,11 +160,24 @@ class LiveSubtitleAutoSyncer {
             appliedOffsetMs = d
             autoOffsetMs = d
             cachedLock = true
-            // Keep embeddedLocked=false so live embedded cues can silently verify/refine stale caches
+            vadLocked = true
+            // Keep embeddedLocked=false so live embedded cues can verify stale caches without Audio-VAD overriding them
             statusText = if (abs(d) >= MIN_APPLY_OFFSET_MS) {
                 "Auto-Sync: ${"%+.2f".format(java.util.Locale.US, d / 1000.0)}s"
             } else {
                 "Auto-Sync: in sync"
+            }
+        } else if (hasExternalSub && preSynced) {
+            val chosen = if (abs(initialOffsetMs) >= MIN_APPLY_OFFSET_MS) initialOffsetMs else 0L
+            appliedOffsetMs = chosen
+            autoOffsetMs = chosen
+            provisionalLock = false
+            embeddedLocked = true
+            vadLocked = true
+            statusText = if (chosen == 0L) {
+                "Auto-Sync: in sync"
+            } else {
+                "Auto-Sync: ${"%+.2f".format(java.util.Locale.US, chosen / 1000.0)}s"
             }
         } else {
             statusText = if (hasExternalSub) "Syncing…" else ""
@@ -155,11 +187,17 @@ class LiveSubtitleAutoSyncer {
     @Synchronized
     fun clear() {
         extCues = emptyList()
+        syncExtCues = emptyList()
         hasExternalSub = false
         obsCues.clear()
         prevTop = null
-        locks.clear()
+        relockCandOffsetMs = null
+        relockConfirmCount = 0
+        relockStartTMs = 0L
+        justSeeked = false
+        confirmedLocks.clear()
         vadSamples.clear()
+        vadSampleCounter = 0
         vadLastCandMs = null
         vadLastCandAtMs = 0L
         vadLocked = false
@@ -180,7 +218,12 @@ class LiveSubtitleAutoSyncer {
     fun onSeek() {
         obsCues.clear()
         prevTop = null
+        relockCandOffsetMs = null
+        relockConfirmCount = 0
+        relockStartTMs = 0L
+        justSeeked = true
         vadSamples.clear()
+        vadSampleCounter = 0
         vadLastCandMs = null
         vadLastCandAtMs = 0L
     }
@@ -193,8 +236,13 @@ class LiveSubtitleAutoSyncer {
         }
         obsCues.clear()
         prevTop = null
-        locks.clear()
+        relockCandOffsetMs = null
+        relockConfirmCount = 0
+        relockStartTMs = 0L
+        justSeeked = false
+        confirmedLocks.clear()
         vadSamples.clear()
+        vadSampleCounter = 0
         vadLastCandMs = null
         vadLastCandAtMs = 0L
         vadLocked = false
@@ -219,8 +267,11 @@ class LiveSubtitleAutoSyncer {
         }
         obsCues.clear()
         prevTop = null
-        locks.clear()
+        relockCandOffsetMs = null
+        relockConfirmCount = 0
+        relockStartTMs = 0L
         vadSamples.clear()
+        vadSampleCounter = 0
         vadLastCandMs = null
         vadLastCandAtMs = 0L
         vadLocked = false
@@ -244,8 +295,11 @@ class LiveSubtitleAutoSyncer {
         }
         obsCues.clear()
         prevTop = null
-        locks.clear()
+        relockCandOffsetMs = null
+        relockConfirmCount = 0
+        relockStartTMs = 0L
         vadSamples.clear()
+        vadSampleCounter = 0
         vadLastCandMs = null
         vadLastCandAtMs = 0L
         vadLocked = false
@@ -272,9 +326,10 @@ class LiveSubtitleAutoSyncer {
      * we never lock solely on guessed provisional end times.
      */
     @Synchronized
-    fun onEmbeddedCue(startMs: Long, endMsRaw: Long, isProvisional: Boolean = false): SyncLock? {
-        if (!hasExternalSub || userOverrode || extCues.size < 5) return null
+    fun onEmbeddedCue(startMs: Long, endMsRaw: Long, isProvisional: Boolean = false, text: String = ""): SyncLock? {
+        if (!hasExternalSub || userOverrode || syncExtCues.size < 5) return null
         if (startMs < 0L) return null
+        if (text.isNotEmpty() && isSdhCueText(text)) return null
         val endMs = if (endMsRaw > startMs + 80L) endMsRaw else startMs + 1_800L
         if (endMs - startMs > 25_000L) return null
 
@@ -299,7 +354,7 @@ class LiveSubtitleAutoSyncer {
                     prevTop = null
                 }
             }
-            obsCues.add(Cue(startMs, endMs, "", isProvisional = isProvisional))
+            obsCues.add(Cue(startMs, endMs, text, isProvisional = isProvisional))
             if (obsCues.size > MAX_OBS_CUES) {
                 obsCues.removeAt(0)
             }
@@ -308,7 +363,7 @@ class LiveSubtitleAutoSyncer {
         val completedCount = obsCues.count { !it.isProvisional }
         if (obsCues.size < MIN_OBS_CUES || (isProvisional && obsCues.size < 3) || completedCount < 2) return null
         val holder = arrayOf(prevTop)
-        val lock = findBestOffsetFromCues(obsCues, extCues, appliedOffsetMs, holder)
+        val lock = findBestOffsetFromCues(obsCues, syncExtCues, appliedOffsetMs, holder)
         prevTop = holder[0]
         if (lock == null) return null
         return applyLock(lock)
@@ -316,11 +371,11 @@ class LiveSubtitleAutoSyncer {
 
     /**
      * Feed a 20Hz (50ms) audio RMS dB measurement when no embedded text track is available.
-     * Supports 2-stage progressive refinement (fast lock at ~10-12s, silent refinement if r improves >= 0.08).
+     * Locks once cleanly and stops refining to prevent mid-stream false drift.
      */
     @Synchronized
     fun onAudioRms(posMs: Long, rmsDbRaw: Double): SyncLock? {
-        if (!hasExternalSub || userOverrode || vadLocked || extCues.size < 10) return null
+        if (!hasExternalSub || userOverrode || vadLocked || syncExtCues.size < 10) return null
         if (posMs < 0L) return null
         val rmsDb = if (rmsDbRaw.isNaN() || rmsDbRaw.isInfinite() || rmsDbRaw < -80.0) -80.0 else min(0.0, rmsDbRaw)
 
@@ -328,18 +383,25 @@ class LiveSubtitleAutoSyncer {
             val prev = vadSamples.last().tMs
             if (posMs < prev - 500L || posMs > prev + 3_000L) {
                 vadSamples.clear()
+                vadSampleCounter = 0
                 vadLastCandMs = null
                 return null
             }
         }
 
         vadSamples.add(VadSample(posMs, rmsDb))
+        vadSampleCounter++
         if (vadSamples.size > VAD_MAX_SAMPLES) {
             vadSamples.removeAt(0)
         }
+        // Hard 90-second cap so Audio-VAD stops consuming CPU if dialogue never locks.
+        if (vadSampleCounter > 1_800) {
+            vadLocked = true
+            return null
+        }
 
-        if (vadSamples.size < VAD_MIN_SAMPLES || vadSamples.size % 10 != 0) return null
-        val res = findBestOffsetFromVad(vadSamples, extCues) ?: return null
+        if (vadSamples.size < VAD_MIN_SAMPLES || vadSampleCounter % 20 != 0) return null
+        val res = findBestOffsetFromVad(vadSamples, syncExtCues) ?: return null
         val absOff = abs(res.offsetMs)
         val strong: Boolean
         val candR: Double
@@ -367,12 +429,8 @@ class LiveSubtitleAutoSyncer {
         }
         if (!strong && !confirmed) return null
 
-        val isFinal = vadSamples.size >= 440 || (res.r >= 0.58 && res.margin >= 0.16)
-        val shouldUpdate = appliedOffsetMs == null ||
-            (res.r >= vadLockedR + 0.12 && abs(res.offsetMs - (appliedOffsetMs ?: 0L)) >= 250L)
-        if (isFinal) vadLocked = true
-        if (!shouldUpdate) return null
-
+        // Lock once and stop refining to prevent mid-stream false shifts.
+        vadLocked = true
         val finalOffset = if (abs(res.offsetMs) >= MIN_APPLY_OFFSET_MS) res.offsetMs else 0L
         appliedOffsetMs = finalOffset
         autoOffsetMs = finalOffset
@@ -423,44 +481,110 @@ class LiveSubtitleAutoSyncer {
         return active
     }
 
+    private fun recordConfirmedLock(tMid: Long, offsetMs: Long) {
+        if (confirmedLocks.isEmpty() || abs(tMid - confirmedLocks.last().tMs) >= 45_000L) {
+            confirmedLocks.add(Anchor(tMid, offsetMs))
+            if (confirmedLocks.size > 8) confirmedLocks.removeAt(0)
+        } else {
+            confirmedLocks[confirmedLocks.lastIndex] = Anchor(tMid, offsetMs)
+        }
+        if (confirmedLocks.size >= 2) {
+            val first = confirmedLocks.first()
+            val last = confirmedLocks.last()
+            val dt = last.tMs - first.tMs
+            if (abs(dt) >= 180_000L) {
+                val rawSlope = (last.offsetMs - first.offsetMs).toDouble() / dt.toDouble()
+                val canonical = STANDARD_FPS_SLOPES.firstOrNull { abs(rawSlope - it) <= 0.004 }
+                if (canonical != null) {
+                    driftSlope = canonical
+                    driftRefTMs = last.tMs
+                    driftRefOffsetMs = last.offsetMs
+                }
+            }
+        }
+    }
+
     private fun applyLock(lock: SyncLock): SyncLock? {
         val cur = appliedOffsetMs
         val isProv = lock.cueCount == 2 || obsCues.any { it.isProvisional }
+        val tMid = (obsCues.first().startMs + obsCues.last().endMs) / 2L
+
         if (cur != null && !provisionalLock) {
+            val effectiveCur = if (abs(driftSlope) >= 0.008 && driftRefTMs > 0L) {
+                driftRefOffsetMs + ((tMid - driftRefTMs) * driftSlope).roundToLong()
+            } else {
+                cur
+            }
             val (curMerged, curTotal) = mergeIntervals(obsCues.map { it.startMs to it.endMs })
             val curWinLo = obsCues.first().startMs - 1_800L
             val curWinHi = obsCues.last().endMs + 1_800L
-            val (curSc, curF1) = if (curTotal >= 1_200L) {
-                evaluateOffset(obsCues, curMerged, curTotal, curWinLo, curWinHi, extCues, cur)
-            } else 0.0 to 0.0
-            if (curSc >= 0.42) return null
-            if (abs(lock.offsetMs - cur) < 600L || lock.cueCount < 4 || lock.score < curSc + 0.22) return null
+            var curSc = 0.0
+            if (curTotal >= 1_200L) {
+                for (delta in longArrayOf(-200L, 0L, 200L)) {
+                    val (sc, _) = evaluateOffset(obsCues, curMerged, curTotal, curWinLo, curWinHi, syncExtCues, effectiveCur + delta)
+                    if (sc > curSc) curSc = sc
+                }
+            }
+            // Healthy-offset immunity: if the locked offset still aligns with dialogue, never touch it.
+            if (curSc >= 0.35) {
+                relockCandOffsetMs = null
+                relockConfirmCount = 0
+                relockStartTMs = 0L
+                justSeeked = false
+                if (abs(driftSlope) >= 0.008 && abs(effectiveCur - autoOffsetMs) >= MIN_APPLY_OFFSET_MS) {
+                    autoOffsetMs = effectiveCur
+                    appliedOffsetMs = effectiveCur
+                    statusText = "Auto-Sync: ${"%+.2f".format(java.util.Locale.US, effectiveCur / 1000.0)}s"
+                    onSyncUpdated?.invoke(effectiveCur, statusText)
+                }
+                return null
+            }
+            // Verified discrete PAL<->NTSC lock (nObs>=6, span>=14s, F1>=0.65, ratio>=1.35) on a broken offset: accept immediately.
+            val verifiedScaleRelock = abs(lock.detectedSlope) >= 0.008 && lock.score >= curSc + 0.30
+            if (!verifiedScaleRelock) {
+                // Require a genuinely broken offset + strong new lock + multi-cue persistence.
+                val fastRecover = cachedLock || (justSeeked && curSc < 0.20 && lock.score >= 0.62)
+                val ultraStrongBroken = curSc < 0.20 && lock.score >= 0.68 && lock.f1 >= 0.62
+                val minDelta = if (fastRecover) 600L else 1_000L
+                val minCues = if (fastRecover) 4 else 5
+                val minScore = if (cachedLock) 0.56 else 0.62
+                val minF1 = if (cachedLock) 0.50 else 0.56
+                val minGain = if (cachedLock) 0.24 else 0.30
+                val needConfirms = if (fastRecover || ultraStrongBroken) 2 else 3
+                val needSpanMs = when {
+                    fastRecover -> 4_000L
+                    ultraStrongBroken -> 6_000L
+                    else -> 10_000L
+                }
+                if (abs(lock.offsetMs - effectiveCur) < minDelta || lock.cueCount < minCues ||
+                    lock.score < minScore || lock.f1 < minF1 || lock.score < curSc + minGain
+                ) {
+                    return null
+                }
+                val prevCand = relockCandOffsetMs
+                if (prevCand != null && abs(lock.offsetMs - prevCand) <= 550L) {
+                    relockConfirmCount++
+                } else {
+                    relockCandOffsetMs = lock.offsetMs
+                    relockConfirmCount = 1
+                    relockStartTMs = obsCues.last().startMs
+                }
+                if (relockConfirmCount < needConfirms || (obsCues.last().startMs - relockStartTMs) < needSpanMs) {
+                    return null
+                }
+            }
+            relockCandOffsetMs = null
+            relockConfirmCount = 0
+            relockStartTMs = 0L
+            justSeeked = false
         }
 
-        val tMid = (obsCues.first().startMs + obsCues.last().endMs) / 2L
+        // Only accept proven discrete PAL<->NTSC ratios detected directly by findBestOffsetAtScale;
+        // never infer arbitrary linear drift from 2 anchors.
         if (abs(lock.detectedSlope) >= 0.008) {
             driftSlope = lock.detectedSlope
             driftRefTMs = tMid
             driftRefOffsetMs = lock.offsetMs
-        }
-        if (locks.isEmpty() || abs(tMid - locks.last().tMs) >= 45_000L) {
-            locks.add(Anchor(tMid, lock.offsetMs))
-            if (locks.size > 8) locks.removeAt(0)
-        } else {
-            locks[locks.lastIndex] = Anchor(tMid, lock.offsetMs)
-        }
-
-        if (locks.size >= 2) {
-            val dt = locks.last().tMs - locks.first().tMs
-            val dd = locks.last().offsetMs - locks.first().offsetMs
-            if (abs(dt) >= 60_000L && abs(dd) >= 900L) {
-                val slope = dd.toDouble() / dt.toDouble()
-                if (abs(slope) in 0.008..0.075) {
-                    driftSlope = slope
-                    driftRefTMs = locks.last().tMs
-                    driftRefOffsetMs = locks.last().offsetMs
-                }
-            }
         }
 
         if (!isProv && lock.cueCount >= 4) embeddedLocked = true
@@ -470,7 +594,9 @@ class LiveSubtitleAutoSyncer {
             appliedOffsetMs = chosen
             provisionalLock = isProv
             autoOffsetMs = chosen
+            justSeeked = false
             if (!isProv) {
+                recordConfirmedLock(tMid, chosen)
                 currentCacheKey?.let {
                     sessionCache[it] = CachedSync(chosen, driftSlope, tMid, System.currentTimeMillis())
                     notifyCacheChanged()
@@ -485,26 +611,40 @@ class LiveSubtitleAutoSyncer {
             return lock.copy(offsetMs = chosen)
         } else if (!provisionalLock) {
             cachedLock = false
-            appliedOffsetMs = lock.offsetMs
-            autoOffsetMs = lock.offsetMs
-            statusText = "Auto-Sync: ${"%+.2f".format(java.util.Locale.US, lock.offsetMs / 1000.0)}s"
-            onSyncUpdated?.invoke(lock.offsetMs, statusText)
+            val chosen = if (abs(lock.offsetMs) < MIN_APPLY_OFFSET_MS) 0L else lock.offsetMs
+            appliedOffsetMs = chosen
+            autoOffsetMs = chosen
+            recordConfirmedLock(tMid, chosen)
+            statusText = if (chosen == 0L) {
+                "Auto-Sync: in sync"
+            } else {
+                "Auto-Sync: ${"%+.2f".format(java.util.Locale.US, chosen / 1000.0)}s"
+            }
+            onSyncUpdated?.invoke(chosen, statusText)
             currentCacheKey?.let {
                 sessionCache[it] = CachedSync(autoOffsetMs, driftSlope, tMid, System.currentTimeMillis())
                 notifyCacheChanged()
             }
+            obsCues.clear()
+            prevTop = null
             return lock.copy(offsetMs = autoOffsetMs)
         } else {
             if (abs(lock.offsetMs - cur) >= UPDATE_HYSTERESIS_MS || !isProv) {
                 provisionalLock = isProv
                 if (abs(lock.offsetMs - cur) >= UPDATE_HYSTERESIS_MS) {
                     cachedLock = false
-                    appliedOffsetMs = lock.offsetMs
-                    autoOffsetMs = lock.offsetMs
-                    statusText = "Auto-Sync: ${"%+.2f".format(java.util.Locale.US, lock.offsetMs / 1000.0)}s"
-                    onSyncUpdated?.invoke(lock.offsetMs, statusText)
+                    val chosen = if (abs(lock.offsetMs) < MIN_APPLY_OFFSET_MS) 0L else lock.offsetMs
+                    appliedOffsetMs = chosen
+                    autoOffsetMs = chosen
+                    statusText = if (chosen == 0L) {
+                        "Auto-Sync: in sync"
+                    } else {
+                        "Auto-Sync: ${"%+.2f".format(java.util.Locale.US, chosen / 1000.0)}s"
+                    }
+                    onSyncUpdated?.invoke(chosen, statusText)
                 }
                 if (!isProv) {
+                    recordConfirmedLock(tMid, autoOffsetMs)
                     currentCacheKey?.let {
                         sessionCache[it] = CachedSync(autoOffsetMs, driftSlope, tMid, System.currentTimeMillis())
                         notifyCacheChanged()
@@ -521,14 +661,33 @@ class LiveSubtitleAutoSyncer {
         private const val EMB_MAX_SHIFT_MS = 360_000L
         private const val VAD_MAX_SHIFT_MS = 45_000L
         private const val HIST_BIN_MS = 100L
-        private const val MIN_APPLY_OFFSET_MS = 80L
-        private const val UPDATE_HYSTERESIS_MS = 60L
+        private const val MIN_APPLY_OFFSET_MS = 150L
+        private const val UPDATE_HYSTERESIS_MS = 150L
         private const val MAX_OBS_CUES = 18
         private const val MIN_OBS_CUES = 2
         private const val VAD_STEP_MS = 50L
         private const val VAD_MIN_SAMPLES = 240
         private const val VAD_MAX_SAMPLES = 600
         private const val MAX_CACHE_ENTRIES = 120
+        // Discrete standard cinema/broadcast PAL<->NTSC framerate ratios only (never infer arbitrary drift).
+        private val STANDARD_FPS_SLOPES = doubleArrayOf(
+            (25.0 - 23.976) / 25.0,    // +0.04096 (25fps sub on 23.976fps video)
+            (23.976 - 25.0) / 23.976,  // -0.04271 (23.976fps sub on 25fps video)
+            (25.0 - 24.0) / 25.0,      // +0.04000 (25fps sub on 24fps video)
+            (24.0 - 25.0) / 24.0,      // -0.04167 (24fps sub on 25fps video)
+        )
+
+        private val sdhStripRegex = Regex("""(\[[^\]]*\]|\([^\)]*\)|[♪♫]+)""")
+
+        /** True when a cue contains only SDH sound-effect annotations, music notes, or punctuation (no spoken words). */
+        fun isSdhCueText(raw: String): Boolean {
+            if (raw.isBlank()) return false
+            val cleaned = raw
+                .replace(htmlTagRegex, " ")
+                .replace(assTagRegex, " ")
+                .replace(sdhStripRegex, " ")
+            return cleaned.none { it.isLetterOrDigit() }
+        }
 
         private val sessionCache = java.util.concurrent.ConcurrentHashMap<String, CachedSync>()
         @Volatile var onCacheChanged: ((String) -> Unit)? = null
@@ -584,7 +743,8 @@ class LiveSubtitleAutoSyncer {
         }
 
         fun parseCues(raw: String): List<Cue> {
-            val content = raw.removePrefix("\uFEFF")
+            val rawNoBom = raw.removePrefix("\uFEFF")
+            val content = if (SmiConverter.isSmi(rawNoBom)) SmiConverter.toSrt(rawNoBom) else rawNoBom
             val cues = ArrayList<Cue>()
             val isAss = content.contains("[Events]", ignoreCase = true) || content.contains("Dialogue:", ignoreCase = true)
 
@@ -839,13 +999,16 @@ class LiveSubtitleAutoSyncer {
             val nObs = obsCues.size
             if (nObs < MIN_OBS_CUES) return null
             val searchWin = if (nObs == 2) FAST_MAX_SHIFT_MS else EMB_MAX_SHIFT_MS
-            findBestOffsetAtScale(obsCues, extCues, currentOffsetMs, 1.0, searchWin, prevPeakHolder)?.let { return it }
-            if (nObs >= 6) {
+            val base = findBestOffsetAtScale(obsCues, extCues, currentOffsetMs, 1.0, searchWin, prevPeakHolder)
+            if (nObs >= 6 && (base == null || base.score < 0.72)) {
                 val palToNtsc = findBestOffsetAtScale(obsCues, extCues, null, 25.0 / 23.976, EMB_MAX_SHIFT_MS, null)
                 val ntscToPal = findBestOffsetAtScale(obsCues, extCues, null, 23.976 / 25.0, EMB_MAX_SHIFT_MS, null)
-                return listOfNotNull(palToNtsc, ntscToPal).maxByOrNull { it.score }
+                val bestScaled = listOfNotNull(palToNtsc, ntscToPal).maxByOrNull { it.score }
+                if (bestScaled != null && (base == null || bestScaled.score >= base.score + 0.08)) {
+                    return bestScaled
+                }
             }
-            return null
+            return base
         }
 
         private fun findBestOffsetAtScale(
@@ -997,6 +1160,15 @@ class LiveSubtitleAutoSyncer {
             }
 
             val secondSc = evals.drop(1).firstOrNull { abs(it.d - fineD) >= 2_200L }?.sc ?: 0.0
+            // Zero-bias guard: when d=0 already aligns strongly on initial lock, keep 0ms rather than chasing noise.
+            if (!isScaled && (currentOffsetMs == null || currentOffsetMs == 0L) && abs(fineD) >= MIN_APPLY_OFFSET_MS) {
+                val (zeroSc, zeroF1) = evaluateOffset(obsCues, obsMerged, obsTotal, winLo, winHi, workExt, 0L)
+                if (zeroSc >= 0.45 && zeroSc >= fineSc - 0.12) {
+                    fineD = 0L
+                    fineSc = zeroSc
+                    fineF1 = zeroF1
+                }
+            }
             val ratio = fineSc / max(secondSc, 0.05)
             val margin = fineSc - secondSc
             val prevPeak = prevPeakHolder?.get(0)
@@ -1011,7 +1183,7 @@ class LiveSubtitleAutoSyncer {
                 extremeOff -> (nObs >= 5 && agreesPrev && fineF1 >= 0.54 && fineSc >= 0.54 && ratio >= 1.22 && margin >= 0.09) ||
                     (nObs >= 6 && fineF1 >= 0.52 && fineSc >= 0.52 && ratio >= 1.22 && margin >= 0.09) ||
                     (nObs >= 9 && fineF1 >= 0.46 && fineSc >= 0.46 && ratio >= 1.16 && margin >= 0.075)
-                nObs == 2 -> fineF1 >= 0.74 && fineSc >= 0.76 && ratio >= 1.48 && margin >= 0.20
+                nObs == 2 -> span >= 3_500L && fineF1 >= 0.82 && fineSc >= 0.84 && ratio >= 1.65 && margin >= 0.25
                 nObs == 3 -> (agreesPrev && fineF1 >= 0.56 && fineSc >= 0.58 && ratio >= 1.15 && margin >= 0.08) ||
                     (fineF1 >= 0.62 && fineSc >= 0.64 && ratio >= 1.32 && margin >= 0.14)
                 nObs == 4 -> (agreesPrev && fineF1 >= 0.50 && fineSc >= 0.52 && ratio >= 1.14 && margin >= 0.075) ||
@@ -1188,7 +1360,7 @@ class LiveSubtitleAutoSyncer {
             val zeroR = corrAt(0)
             var finalLag = subLag
             var finalR = bestR
-            if (zeroR >= bestR - 0.08 && zeroR >= 0.35) {
+            if (zeroR >= bestR - 0.10 && zeroR >= 0.32) {
                 finalLag = 0.0
                 finalR = zeroR
             }

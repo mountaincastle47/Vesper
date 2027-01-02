@@ -254,7 +254,9 @@ class DetailsActivity : Screen() {
         resolvingStreams = object : Cancellable { override fun cancel() { canceled = true } }
         loadingStatus.text = getString(R.string.loading_trailer)
         loadingView.visibility = View.VISIBLE
+        loadingView.isFocusable = true
         loadingView.bringToFront()
+        loadingView.requestFocus()
         background({ imdbTrailerStreams(m.id) }) { result ->
             if (canceled) return@background
             cancelStreamResolution()
@@ -374,6 +376,11 @@ class DetailsActivity : Screen() {
             } else if (infoOpen && !filmographyOpen) {
                 if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
                     if (currentFocus === storyScrollView && infoCastCards.isNotEmpty()) {
+                        val sv = storyScrollView
+                        if (sv != null && sv.canScrollVertically(1)) {
+                            sv.smoothScrollBy(0, dp(96))
+                            return true
+                        }
                         infoCastCards.first().requestFocus()
                         return true
                     }

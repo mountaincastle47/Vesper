@@ -26,8 +26,9 @@ object StreamsResolver {
         titleName: String? = null,
     ): List<Stream> {
         val prefs = context.getSharedPreferences("sources", Context.MODE_PRIVATE)
-        val file = prefs.getString("file:$videoId", null)
-        val binge = metaId?.let { prefs.getString("binge:$it", null) }
+        val pid = Profiles.active(context)?.id.orEmpty()
+        val file = prefs.getString("$pid:file:$videoId", null) ?: prefs.getString("file:$videoId", null)
+        val binge = metaId?.let { prefs.getString("$pid:binge:$it", null) ?: prefs.getString("binge:$it", null) }
         val tv = Device.of(context)
         val filtered = if (Settings.disableP2P(context)) streams.filter { it.torrent == null } else streams
         return rank(
@@ -295,7 +296,7 @@ object StreamsResolver {
                 executor.execute {
                     if (canceled) return@execute
                     val streamsResult = runCatching {
-                        addon.streams(type, videoId, allowTorrents = languages.isNotEmpty() && supportsTorrentPlayback)
+                        addon.streams(type, videoId, allowTorrents = !Settings.disableP2P(context) && supportsTorrentPlayback)
                     }
                     mainHandler.post {
                         if (canceled) return@post

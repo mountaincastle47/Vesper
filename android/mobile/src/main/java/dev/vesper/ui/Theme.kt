@@ -54,12 +54,12 @@ object VesperColors {
 private var cachedSerif: FontFamily? = null
 private var cachedSans: FontFamily? = null
 
-fun alderSerifFont(context: Context): FontFamily =
+fun vesperSerifFont(context: Context): FontFamily =
     cachedSerif ?: runCatching {
         FontFamily(Font("fonts/instrument_serif.ttf", context.assets))
     }.getOrDefault(FontFamily.Serif).also { cachedSerif = it }
 
-fun alderSansFont(context: Context): FontFamily =
+fun vesperSansFont(context: Context): FontFamily =
     cachedSans ?: runCatching {
         FontFamily(Font("fonts/inter.ttf", context.assets))
     }.getOrDefault(FontFamily.SansSerif).also { cachedSans = it }
@@ -77,10 +77,20 @@ fun VesperTheme(
     LaunchedEffect(context) {
         VesperColors.uiScalePercent = Settings.uiScalePercent(context)
     }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val prevOled = Settings.onOledChanged
+        val prevScale = Settings.onUiScaleChanged
+        Settings.onOledChanged = { on -> VesperColors.oledEnabled = on }
+        Settings.onUiScaleChanged = { pct -> VesperColors.uiScalePercent = pct }
+        onDispose {
+            Settings.onOledChanged = prevOled
+            Settings.onUiScaleChanged = prevScale
+        }
+    }
     val baseDensity = LocalDensity.current
     val effectiveScale = Settings.normalizeUiScale(VesperColors.uiScalePercent).coerceAtMost(maxScalePercent) / 100f
-    val serif = alderSerifFont(context)
-    val sans = alderSansFont(context)
+    val serif = vesperSerifFont(context)
+    val sans = vesperSansFont(context)
     val scheme = darkColorScheme(
         primary = VesperColors.Tungsten,
         onPrimary = VesperColors.Base,
@@ -118,7 +128,8 @@ fun VesperTheme(
         LocalDensity provides Density(
             density = baseDensity.density * effectiveScale,
             fontScale = baseDensity.fontScale,
-        )
+        ),
+        androidx.compose.material3.LocalContentColor provides VesperColors.TextPrimary,
     ) {
         MaterialTheme(
             colorScheme = scheme,
@@ -139,7 +150,7 @@ fun ComponentActivity.setupEdgeToEdgeDark() {
     )
 }
 
-fun initAlderNetworkAndCache(context: Context) {
+fun initVesperNetworkAndCache(context: Context) {
     if (Http.saved != null) return
     System.setProperty("http.maxConnections", "16")
     runCatching { HttpResponseCache.install(File(context.cacheDir, "http"), 250L * 1024 * 1024) }

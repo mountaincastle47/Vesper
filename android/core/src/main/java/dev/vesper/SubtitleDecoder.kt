@@ -298,7 +298,9 @@ object SubtitleDecoder {
         val cs = chooseLegacy(badBytes.toByteArray(), profile, sencHint).first
         val out = StringBuilder(bytes.size)
         for (k in 0 until lines) out.append(ok[k] ?: lenient(bytes.copyOfRange(starts[k], if (k == lines - 1) bytes.size else starts[k + 1]), cs))
-        return out.toString()
+        val result = out.toString()
+        if (profile?.scripts?.keys == setOf(Script.HANGUL) && !isHangulDominant(result)) return null
+        return result
     }
 
     private fun chooseLegacy(bytes: ByteArray, profile: Profile?, sencHint: String?): Pair<Charset, String> {

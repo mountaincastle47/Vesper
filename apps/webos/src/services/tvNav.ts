@@ -62,7 +62,12 @@ export function isElementVisible(el: HTMLElement | null): el is HTMLElement {
   if (el.getAttribute("data-tv-ignore") === "true") return false;
   if (el.getAttribute("tabindex") === "-1") return false;
   if ((el as HTMLButtonElement).disabled) return false;
+  if (el.closest(".hud-hidden")) return false;
   if (el.offsetParent === null && el.style.position !== "fixed") {
+    return false;
+  }
+  const style = window.getComputedStyle(el);
+  if (style.visibility === "hidden" || style.opacity === "0" || style.pointerEvents === "none") {
     return false;
   }
   const rect = el.getBoundingClientRect();
@@ -99,7 +104,10 @@ function focusElement(el: HTMLElement, inlineMode: ScrollLogicalPosition = "near
       behavior: "auto",
     });
   }
-  const main = el.closest(".main-content") as HTMLElement | null;
+  const inOverlay = Boolean(
+    el.closest(".modal-card, .tv-select-menu, .lang-dropdown-menu, .meta-lang-dropdown-menu, .player-drawer")
+  );
+  const main = inOverlay ? null : (el.closest(".main-content") as HTMLElement | null);
   if (main) {
     if (el.closest(".settings-tabs") && el.closest(".page-pad") && el.offsetTop < 260) {
       main.scrollTop = 0;
@@ -156,6 +164,11 @@ function scoreCandidate(cur: DOMRect, cand: DOMRect, dir: TvDirection): number {
   if (dir === "up" || dir === "down") {
     return primary * 3.0 + secondary * 0.25;
   }
+  // Horizontal moves strongly prefer vertically overlapping rows so D-pad Left/Right never jumps lines unexpectedly.
+  const overlapY = Math.min(cur.bottom, cand.bottom) - Math.max(cur.top, cand.top);
+  if (overlapY < -24) {
+    return primary + secondary * 8.0 + 1200;
+  }
   return primary + secondary * 2.6;
 }
 
@@ -211,8 +224,11 @@ export function moveTvFocus(dir: TvDirection): boolean {
         const nextIdx = dir === "right" ? idx + 1 : idx - 1;
         if (nextIdx >= 0 && nextIdx < stripBtns.length) {
           focusElement(stripBtns[nextIdx]);
+          return true;
         }
-        return true;
+        if (tabStrip.getAttribute("role") === "tablist") {
+          return true;
+        }
       }
       const main = document.querySelector(".main-content");
       const stripRect = tabStrip.getBoundingClientRect();
@@ -376,7 +392,7 @@ export function installGlobalTvNav(onBack?: () => boolean): () => void {
         ((target as HTMLInputElement).type || "").toLowerCase()
       );
 
-    if (isBackKey(e)) {
+    if (isBackKey(e) || (!isTextInput && e.keyCode === WEBOS_KEY.BACKSPACE)) {
       if (isTextInput && !isRangeOrCheck && e.keyCode !== WEBOS_KEY.BACK) {
         target?.blur();
         if (onBack && onBack()) {
@@ -418,6 +434,8 @@ export function installGlobalTvNav(onBack?: () => boolean): () => void {
 
     const dir = getDirectionFromEvent(e);
     if (!dir) return;
+    document.documentElement.classList.add("tv-dpad-mode");
+    document.documentElement.classList.remove("tv-pointer-mode");
 
     if (isTextInput && !isRangeOrCheck) {
       if (dir === "left" || dir === "right") {
@@ -450,9 +468,23 @@ export function installGlobalTvNav(onBack?: () => boolean): () => void {
     }
   };
 
+  const onCursorState = (ev: any) => {
+    const visible = Boolean(ev?.detail?.visibility);
+    document.documentElement.classList.toggle("tv-pointer-mode", visible);
+    document.documentElement.classList.toggle("tv-dpad-mode", !visible);
+  };
+  const onPointerMove = () => {
+    document.documentElement.classList.add("tv-pointer-mode");
+    document.documentElement.classList.remove("tv-dpad-mode");
+  };
+
+  document.addEventListener("cursorStateChange", onCursorState as EventListener);
+  window.addEventListener("mousemove", onPointerMove, { passive: true });
   window.addEventListener("keydown", captureGuard, true);
   window.addEventListener("keydown", handler);
   return () => {
+    document.removeEventListener("cursorStateChange", onCursorState as EventListener);
+    window.removeEventListener("mousemove", onPointerMove);
     window.removeEventListener("keydown", captureGuard, true);
     window.removeEventListener("keydown", handler);
   };

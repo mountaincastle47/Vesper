@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { clearMetadataCaches } from "@vesper/core/metadata";
+import { clearStremioCaches } from "@vesper/core/stremio";
 import { NavRail, type NavTab } from "./components/NavRail";
+import { OpenMediaModal } from "./components/OpenMediaModal";
 import { ProfilePicker } from "./components/ProfilePicker";
 import { SourcesModal } from "./components/SourcesModal";
 import { WindowsPlayerContainer } from "./components/WindowsPlayerContainer";
 import { AddonsPage } from "./pages/AddonsPage";
 import { DetailsPage } from "./pages/DetailsPage";
-import { DiscoverPage } from "./pages/DiscoverPage";
+import { DiscoverPage, type DiscoverState } from "./pages/DiscoverPage";
 import { HomePage } from "./pages/HomePage";
-import { LibraryPage } from "./pages/LibraryPage";
+import { LibraryPage, type LibraryState } from "./pages/LibraryPage";
 import { SearchPage, type SearchState } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { useWindowsLibrary } from "./hooks/useWindowsLibrary";
@@ -17,7 +20,9 @@ import type {
   SourcesModalState,
   WindowsPlayerLaunchRequest,
 } from "./hooks/windowsTypes";
-import { desktopApi } from "./services/mpv";
+import { useI18n } from "./services/i18n";
+import { isTauri } from "./services/http";
+import { desktopApi, mpvApi } from "./services/mpv";
 import {
   getActiveProfileId,
   getWatchedVideoIds,
@@ -41,14 +46,15 @@ import { rankStreams } from "./services/streamsResolver";
 import type { MetaPreview, Profile, ProfileSettings } from "./services/types";
 
 export const App: React.FC = () => {
+  const { t } = useI18n();
   const [profiles, setProfiles] = useState<Profile[]>(() => loadProfiles());
   const [activeProfile, setActiveProfile] = useState<Profile | null>(() => {
     const list = loadProfiles();
     const savedId = getActiveProfileId();
-    return (
-      list.find((p) => p.id === savedId) ??
-      (list.length === 1 && !list[0].pinHash ? list[0] : null)
-    );
+    const saved = list.find((p) => p.id === savedId);
+    if (saved && !saved.pinHash) return saved;
+    if (list.length === 1 && !list[0].pinHash) return list[0];
+    return null;
   });
 
   const [tab, setTab] = useState<NavTab>("home");
@@ -58,6 +64,23 @@ export const App: React.FC = () => {
     results: [],
     typeFilter: "all",
   });
+  const [discoverState, setDiscoverState] = useState<DiscoverState>({
+    mediaType: "movie",
+    selectedKey: "",
+    genre: "",
+    items: [],
+    skip: 0,
+    hasMore: false,
+  });
+  const [libraryState, setLibraryState] = useState<LibraryState>({
+    typeFilter: "all",
+    genreFilter: "all",
+    decadeFilter: "all",
+    sortBy: "recent",
+    query: "",
+  });
+  const [openMediaOpen, setOpenMediaOpen] = useState(false);
+  const [libmpvMissing, setLibmpvMissing] = useState(false);
   const [sourcesModal, setSourcesModal] = useState<SourcesModalState | null>(null);
   const [watchedTick, setWatchedTick] = useState(0);
   const [playerActive, setPlayerActive] = useState(false);
@@ -99,7 +122,31 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     setSearchState({ query: "", results: [], typeFilter: "all" });
+    setSelectedItem(null);
+    clearStremioCaches();
+    clearMetadataCaches();
   }, [activeProfile?.id]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    mpvApi.status().then((st) => {
+      if (!st.loaded) setLibmpvMissing(true);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (playerActive) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (openMediaOpen) setOpenMediaOpen(false);
+      else if (sourcesModal) setSourcesModal(null);
+      else if (selectedItem) setSelectedItem(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [playerActive, openMediaOpen, sourcesModal, selectedItem]);
 
   const handleUpdateSettings = useCallback(
     (patch: Partial<ProfileSettings>) => {
@@ -154,11 +201,12 @@ export const App: React.FC = () => {
     [activeProfile, addons]
   );
 
-  const handleOpenLocalFilePrompt = useCallback(async () => {
-    const picked = await desktopApi.pickMediaFile();
-    const path = picked || window.prompt("Enter local video path, magnet:, or stream URL:");
-    if (!path?.trim()) return;
-    const trimmed = path.trim();
+  const handleOpenLocalFilePrompt = useCallback(() => {
+    setOpenMediaOpen(true);
+  }, []);
+
+  const handleOpenMediaSubmit = useCallback((trimmed: string) => {
+    setOpenMediaOpen(false);
     const title = trimmed.split(/[\\/]/).pop() || "Stream";
     const isEp = /(?:s\d{1,2}e\d{1,2}|\d{1,2}x\d{2}|episode|ep\.?\s*\d+)/i.test(title);
     setLaunchRequest({
@@ -264,9 +312,9 @@ export const App: React.FC = () => {
                   showToast(
                     watched
                       ? videoIds.length > 1
-                        ? `Marked ${videoIds.length} episodes as watched`
-                        : "Marked as watched"
-                      : "Marked as unwatched"
+                        ? t("details.toast_watched_many", { count: videoIds.length })
+                        : t("details.toast_watched")
+                      : t("details.toast_unwatched")
                   );
                 }}
                 onToggleLibrary={async (item) => {
@@ -295,12 +343,13 @@ export const App: React.FC = () => {
                       JSON.stringify(nextLib)
                     );
                   }
-                  showToast(exists ? "Removed from My Vesper" : "Added to My Vesper");
+                  showToast(exists ? t("details.toast_lib_removed") : t("details.toast_lib_added"));
                 }}
                 onRemoveContinue={handleRemoveFromContinueWatching}
                 onPlay={playItem}
                 onShowSources={openSources}
                 onBack={() => setSelectedItem(null)}
+                backButtonTop={24}
               />
             ) : tab === "home" ? (
               <HomePage
@@ -335,12 +384,14 @@ export const App: React.FC = () => {
                 hideRatings={activeProfile.settings.ratingsDisplay === "off"}
                 posterRatings={activeProfile.settings.posterRatings !== false}
                 rpdbApiKey={activeProfile.settings.rpdbApiKey}
+                state={discoverState}
+                onChangeState={setDiscoverState}
                 onOpenDetails={setSelectedItem}
                 onPlayNow={(it) => playItem(it)}
               />
             ) : tab === "anime" ? (
               <HomePage
-                heading="Anime Daily Schedule"
+                heading={t("anime.heading")}
                 hero={
                   activeProfile.settings.heroSource === "off"
                     ? null
@@ -388,6 +439,8 @@ export const App: React.FC = () => {
                 hideRatings={activeProfile.settings.ratingsDisplay === "off"}
                 posterRatings={activeProfile.settings.posterRatings !== false}
                 rpdbApiKey={activeProfile.settings.rpdbApiKey}
+                state={libraryState}
+                onChangeState={setLibraryState}
                 onOpenDetails={setSelectedItem}
                 onPlayNow={(it) => playItem(it)}
               />
@@ -408,6 +461,7 @@ export const App: React.FC = () => {
                 profile={activeProfile}
                 addons={addons}
                 onAddonsUpdated={setAddons}
+                onNotify={showToast}
               />
             ) : (
               <SettingsPage
@@ -426,6 +480,45 @@ export const App: React.FC = () => {
               />
             )}
           </main>
+        </div>
+      )}
+
+      {openMediaOpen && (
+        <OpenMediaModal
+          disableP2P={Boolean(activeProfile.settings.disableP2P)}
+          onSubmit={handleOpenMediaSubmit}
+          onClose={() => setOpenMediaOpen(false)}
+        />
+      )}
+
+      {libmpvMissing && !playerActive && (
+        <div
+          style={{
+            position: "fixed",
+            top: 14,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 190,
+            background: "rgba(185, 28, 28, 0.94)",
+            border: "1px solid rgba(254, 202, 202, 0.45)",
+            padding: "8px 16px",
+            borderRadius: 10,
+            fontSize: 13,
+            color: "#fff",
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+          }}
+        >
+          <span>{t("player.libmpv_missing")}</span>
+          <button
+            type="button"
+            className="btn-secondary"
+            style={{ padding: "3px 10px", fontSize: 12 }}
+            onClick={() => setLibmpvMissing(false)}
+          >
+            {t("common.close")}
+          </button>
         </div>
       )}
 

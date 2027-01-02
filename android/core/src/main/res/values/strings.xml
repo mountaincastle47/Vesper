@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="failure_refused">key or sign-in refused</string>
     <string name="failure_too_many">too many requests</string>
@@ -58,6 +58,7 @@
     <string name="updates_download_failed">Couldn\'t download the update</string>
     <string name="updates_download_failed_desc">Check the TV\'s connection and try again from Settings › About.</string>
     <string name="updates_downloading">Downloading Vesper %1$s… Vesper closes to update. Open it again after.</string>
+    <string name="updates_install_failed">Couldn\'t install the update</string>
     <string name="whats_new">What\'s new</string>
     <string name="whats_new_example_player">Example external player</string>
     <string name="whats_new_group">New</string>
@@ -65,5 +66,7 @@
     <string name="whats_new_no_notes">There are no notes for version %1$s.</string>
     <string name="whats_new_preview">Release preview</string>
     <string name="whats_new_version">Version %1$s</string>
+    <string name="poster_ratings">Poster Ratings Bar (RPDB)</string>
+    <string name="poster_ratings_hint">Show IMDb, Metacritic, and Rotten Tomatoes badges on every poster</string>
 </resources>
 

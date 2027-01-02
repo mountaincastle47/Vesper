@@ -1,6 +1,6 @@
 /**
- * Port of Alder's Screen.kt filmGlow(): samples backdrop image on a small offscreen canvas
- * and computes a muted ambient glow rgba() color capped at ~70% lightness.
+ * Samples backdrop image on a small offscreen canvas and computes a muted
+ * ambient glow rgba() color capped at ~70% lightness.
  */
 export async function extractFilmGlow(imageUrl?: string): Promise<string> {
   if (!imageUrl) return "rgba(107, 138, 255, 0.22)";

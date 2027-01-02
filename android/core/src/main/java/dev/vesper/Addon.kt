@@ -312,7 +312,7 @@ fun List<Addon>.subtitleAddonsFor(type: String, videoId: String): List<Addon> {
 }
 
 private val metaPool = java.util.concurrent.Executors.newCachedThreadPool { r ->
-    Thread(r, "alder-meta").apply { isDaemon = true }
+    Thread(r, "vesper-meta").apply { isDaemon = true }
 }
 
 class Meta(json: JSONObject) {
@@ -554,8 +554,9 @@ class Stream(
     val remux = Regex("\\bremux\\b").containsMatchIn(words)
     val bluray = !remux && Regex("blu.?ray|\\bbd.?rip|\\bbr.?rip").containsMatchIn(words)
     val web = Regex("web.?(dl|rip)|\\bweb\\b").containsMatchIn(words)
-    /** Filmed in a cinema or a screener: never picked. */
-    val cam = Regex("\\b(cam|camrip|hdcam|ts|hdts|telesync|tc|telecine|scr|screener|dvdscr)\\b").containsMatchIn(words)
+    /** Filmed in a cinema or a screener: never picked. Strip video extensions so `.ts` files aren't flagged as telesync. */
+    val cam = Regex("\\b(cam|camrip|hdcam|ts|hdts|telesync|tc|telecine|scr|screener|dvdscr)\\b")
+        .containsMatchIn(words.replace(Regex("\\.(ts|m2ts|mkv|mp4|avi|webm|mov|m4v)\\b"), " "))
     private val threeD = Regex("\\b3d\\b").containsMatchIn(words)
     private val hardSubs = Regex("\\bhc\\b|hardcoded|hardsub").containsMatchIn(words)
     /** 3D or subtitles burnt into the picture: picked last. */
@@ -597,7 +598,14 @@ class Stream(
 
     fun toJson(): JSONObject = JSONObject().put("name", title).put("description", description).put("url", url)
         .put("headers", JSONObject(headers)).put("size", size).put("filename", filename).put("binge", bingeGroup)
-        .apply { torrent?.let { put("torrent", it.toJson()) } }
+        .apply {
+            torrent?.let { put("torrent", it.toJson()) }
+            if (subtitles.isNotEmpty()) {
+                put("subtitles", JSONArray(subtitles.map { s ->
+                    JSONObject().put("url", s.url).put("lang", s.lang).put("addon", s.addon)
+                }))
+            }
+        }
 
     companion object {
         fun from(json: JSONObject, allowTorrents: Boolean = false): Stream? {
@@ -626,9 +634,12 @@ class Stream(
         /** Back from [toJson], for the player's list of sources to try. */
         fun read(json: JSONObject): Stream {
             val headers = json.optJSONObject("headers") ?: JSONObject()
+            val subs = json.optJSONArray("subtitles").objects().mapNotNull { s ->
+                Subtitle(s.text("url") ?: return@mapNotNull null, s.text("lang") ?: "und", s.text("addon") ?: "Stream")
+            }
             return Stream(json.optString("name"), json.optString("description"), json.getString("url"),
                 headers.keys().asSequence().associateWith { headers.getString(it) }, json.optLong("size"),
-                json.text("filename"), json.text("binge"), json.optJSONObject("torrent")?.let(TorrentSource::from))
+                json.text("filename"), json.text("binge"), json.optJSONObject("torrent")?.let(TorrentSource::from), subs)
         }
     }
 }

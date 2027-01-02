@@ -1,12 +1,15 @@
-import type { Profile, ProfileSettings } from "./types";
+import type { Profile, ProfileSettings, StremioAddon } from "./types";
 
 const STORAGE_KEY = "vesper_profiles_v1";
 const ACTIVE_KEY = "vesper_active_profile_v1";
+const PROFILE_SEQ_KEY = "vesper_profile_seq_v1";
 const RECENT_SEARCH_PREFIX = "vesper_recent_search_";
 const TITLE_SUB_LANG_PREFIX = "vesper_title_sub_lang_";
 const TITLE_AUDIO_LANG_PREFIX = "vesper_title_audio_lang_";
 const TITLE_SPEED_PREFIX = "vesper_title_speed_";
 const WATCHED_PREFIX = "vesper_watched_";
+const GUEST_LIB_PREFIX = "vesper_guest_lib_";
+const GUEST_ADDONS_PREFIX = "vesper_guest_addons_";
 
 export const MAX_PROFILES = 5;
 
@@ -29,6 +32,7 @@ export interface StorageAdapter {
   getItem: (key: string) => string | null;
   setItem: (key: string, value: string) => void;
   removeItem: (key: string) => void;
+  keys?: () => string[];
 }
 
 const defaultStorage: StorageAdapter = {
@@ -38,6 +42,15 @@ const defaultStorage: StorageAdapter = {
   },
   removeItem: (key) => {
     if (typeof localStorage !== "undefined") localStorage.removeItem(key);
+  },
+  keys: () => {
+    if (typeof localStorage === "undefined") return [];
+    const out: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k !== null) out.push(k);
+    }
+    return out;
   },
 };
 
@@ -243,8 +256,15 @@ export function createProfile(input: {
     throw new Error(`Maximum of ${MAX_PROFILES} profiles reached`);
   }
   const usedIds = new Set(existing.map((p) => p.id));
-  let nextNum = 1;
+  let maxExisting = 0;
+  for (const p of existing) {
+    const n = parseInt(p.id, 10);
+    if (Number.isFinite(n) && n > maxExisting) maxExisting = n;
+  }
+  const storedSeq = parseInt(activeStorage.getItem(PROFILE_SEQ_KEY) || "0", 10);
+  let nextNum = Math.max(maxExisting, Number.isFinite(storedSeq) ? storedSeq : 0) + 1;
   while (usedIds.has(String(nextNum))) nextNum++;
+  activeStorage.setItem(PROFILE_SEQ_KEY, String(nextNum));
 
   const profile: Profile = {
     id: String(nextNum),
@@ -271,8 +291,45 @@ export function deleteProfile(id: string): void {
   const list = loadProfiles().filter((p) => p.id !== id);
   saveProfiles(list);
   activeStorage.removeItem(`${RECENT_SEARCH_PREFIX}${id}`);
+  activeStorage.removeItem(`${GUEST_LIB_PREFIX}${id}`);
+  activeStorage.removeItem(`${GUEST_ADDONS_PREFIX}${id}`);
+  const prefixes = [
+    `${TITLE_SUB_LANG_PREFIX}${id}_`,
+    `${TITLE_AUDIO_LANG_PREFIX}${id}_`,
+    `${TITLE_SPEED_PREFIX}${id}_`,
+    `${WATCHED_PREFIX}${id}_`,
+  ];
+  try {
+    const allKeys = activeStorage.keys ? activeStorage.keys() : [];
+    for (const key of allKeys) {
+      if (prefixes.some((pre) => key.startsWith(pre))) {
+        activeStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // ignore storage iteration errors
+  }
   if (getActiveProfileId() === id) {
     setActiveProfileId(list[0]?.id ?? null);
+  }
+}
+
+export function getGuestAddons(profileId: string): StremioAddon[] | null {
+  try {
+    const raw = activeStorage.getItem(`${GUEST_ADDONS_PREFIX}${profileId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? (parsed as StremioAddon[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setGuestAddons(profileId: string, addons: StremioAddon[]): void {
+  try {
+    activeStorage.setItem(`${GUEST_ADDONS_PREFIX}${profileId}`, JSON.stringify(addons));
+  } catch {
+    // ignore
   }
 }
 
@@ -360,7 +417,10 @@ export function setTitleSpeed(profileId: string, metaId: string, speed: number):
 
 export function getWatchedVideoIds(profileId: string, metaId: string): Set<string> {
   try {
-    const raw = activeStorage.getItem(`${WATCHED_PREFIX}${profileId}_${metaId}`);
+    const canon = canonicalTitleKey(metaId);
+    const raw =
+      activeStorage.getItem(`${WATCHED_PREFIX}${profileId}_${canon}`) ??
+      (canon !== metaId ? activeStorage.getItem(`${WATCHED_PREFIX}${profileId}_${metaId}`) : null);
     if (!raw) return new Set();
     return new Set(JSON.parse(raw) as string[]);
   } catch {
@@ -374,13 +434,14 @@ export function setWatchedVideoIds(
   ids: string[],
   watched: boolean
 ): Set<string> {
-  const cur = getWatchedVideoIds(profileId, metaId);
+  const canon = canonicalTitleKey(metaId);
+  const cur = getWatchedVideoIds(profileId, canon);
   for (const id of ids) {
     if (watched) cur.add(id);
     else cur.delete(id);
   }
   try {
-    activeStorage.setItem(`${WATCHED_PREFIX}${profileId}_${metaId}`, JSON.stringify(Array.from(cur)));
+    activeStorage.setItem(`${WATCHED_PREFIX}${profileId}_${canon}`, JSON.stringify(Array.from(cur)));
   } catch {
     // ignore
   }

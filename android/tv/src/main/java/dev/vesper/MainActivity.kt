@@ -1132,7 +1132,7 @@ internal fun typeTabName(c: Context, type: String) =
     if (type == "anime") c.getString(R.string.tab_anime) else type.replaceFirstChar { it.uppercase() }
 
 /**
- * The tabs after Home, in Alder's own order, for add-ons that list catalogs of these [types]: Discover, Shows and Movies always,
+ * The tabs after Home, in Vesper's own order, for add-ons that list catalogs of these [types]: Discover, Shows and Movies always,
  * Live for channels, sport or events, one "type:<type>" per other type ([extraPageTypes]), then My List ("library").
  */
 internal fun tabsFor(types: List<String>): List<String> =

@@ -17,9 +17,9 @@ export function getVolumeTier(volume: number, muted: boolean): VolumeTier {
   return "high";
 }
 
-export function formatVolumeHudLabel(volume: number, muted: boolean): string {
+export function formatVolumeHudLabel(volume: number, muted: boolean, mutedLabel = "Muted"): string {
   const v = clampVolume(volume);
-  if (muted || v <= 0) return "Muted";
+  if (muted || v <= 0) return mutedLabel;
   return `${v}%`;
 }
 

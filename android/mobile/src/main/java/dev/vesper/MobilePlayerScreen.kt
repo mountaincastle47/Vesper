@@ -26,7 +26,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -132,7 +134,7 @@ import androidx.media3.ui.PlayerView
 import dev.vesper.ui.VesperColors
 import dev.vesper.ui.VesperTheme
 import dev.vesper.ui.formatDurationMs
-import dev.vesper.ui.initAlderNetworkAndCache
+import dev.vesper.ui.initVesperNetworkAndCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -158,6 +160,27 @@ internal fun PlayerActivity.PlayerScreen() {
     val edgeDeadZone = remember(density) { with(density) { 44.dp.toPx() } }
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubPosition by remember { mutableLongStateOf(0L) }
+    var showRemainingTime by remember { mutableStateOf(false) }
+    var swipeSeekTargetMs by remember { mutableStateOf<Long?>(null) }
+
+    androidx.activity.compose.BackHandler {
+        when {
+            showTracksSheet -> showTracksSheet = false
+            locked -> showControls = true
+            else -> finish()
+        }
+    }
+
+    LaunchedEffect(isBufferingState, initialReadyHandled, playWhenReadyState, sourceIndex) {
+        if (isBufferingState && initialReadyHandled && playWhenReadyState && sourceIndex + 1 < sourcesQueue.size) {
+            delay(12_000L)
+            if (isBufferingState && playWhenReadyState && sourceIndex + 1 < sourcesQueue.size) {
+                val resumeAt = maxOf(player.currentPosition.coerceAtLeast(0L), resumePositionMs)
+                sourceIndex++
+                openCurrentSource(resumeAt)
+            }
+        }
+    }
     var playbackSpeed by remember {
         val saved = Settings.titleChoice(context, metaId)?.speed ?: 1f
         mutableFloatStateOf(if (saved > 0.1f && saved <= 4f) saved else 1f)
@@ -181,7 +204,7 @@ internal fun PlayerActivity.PlayerScreen() {
                 sourcesQueue.clear()
                 sourcesQueue.addAll(parsed.map { PlaybackSource(it) })
                 sourceIndex = 0
-                openCurrentSource(player.currentPosition.coerceAtLeast(0L))
+                openCurrentSource(maxOf(player.currentPosition.coerceAtLeast(0L), resumePositionMs))
             }
         }
     }
@@ -371,7 +394,9 @@ internal fun PlayerActivity.PlayerScreen() {
                 var lastAppliedVol = -1
                 detectVerticalDragGestures(
                     onDragStart = { offset ->
-                        if (offset.y < edgeDeadZone || offset.y > boxHeight - edgeDeadZone) {
+                        if (offset.y < edgeDeadZone || offset.y > boxHeight - edgeDeadZone ||
+                            offset.x < edgeDeadZone || offset.x > boxWidth - edgeDeadZone
+                        ) {
                             dragActive = false
                             return@detectVerticalDragGestures
                         }
@@ -379,7 +404,18 @@ internal fun PlayerActivity.PlayerScreen() {
                         dragIsLeft = offset.x < boxWidth / 2f
                         if (dragIsLeft) {
                             val current = window.attributes.screenBrightness
-                            dragLevel = if (current < 0f) -0.06f else current.coerceIn(0f, 1f)
+                            dragLevel = if (current < 0f) {
+                                val sys = runCatching {
+                                    android.provider.Settings.System.getInt(
+                                        context.contentResolver,
+                                        android.provider.Settings.System.SCREEN_BRIGHTNESS,
+                                        128,
+                                    )
+                                }.getOrDefault(128)
+                                (sys / 255f).coerceIn(0.05f, 1f)
+                            } else {
+                                current.coerceIn(0f, 1f)
+                            }
                         } else {
                             lastAppliedVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
                             dragLevel = lastAppliedVol.toFloat() / maxVolume
@@ -414,8 +450,73 @@ internal fun PlayerActivity.PlayerScreen() {
                         }
                     },
                 )
+            }
+            .pointerInput(locked, inPipModeState, durationState) {
+                if (locked || inPipModeState || durationState <= 0L) return@pointerInput
+                var horizActive = false
+                var startPosMs = 0L
+                var accumPx = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        if (offset.x < edgeDeadZone || offset.x > boxWidth - edgeDeadZone ||
+                            offset.y < edgeDeadZone || offset.y > boxHeight - edgeDeadZone
+                        ) {
+                            horizActive = false
+                            return@detectHorizontalDragGestures
+                        }
+                        horizActive = true
+                        startPosMs = player.currentPosition.coerceAtLeast(0L)
+                        accumPx = 0f
+                        swipeSeekTargetMs = startPosMs
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        if (!horizActive) return@detectHorizontalDragGestures
+                        change.consume()
+                        accumPx += dragAmount
+                        val deltaSec = ((accumPx / boxWidth.toFloat()) * 120f).toLong()
+                        val target = (startPosMs + deltaSec * 1_000L).coerceIn(0L, durationState)
+                        swipeSeekTargetMs = target
+                        val actualDeltaSec = (target - startPosMs) / 1_000L
+                        val sign = if (actualDeltaSec >= 0) "+" else ""
+                        seekFeedback = "${formatDurationMs(target)} ($sign${actualDeltaSec}s)"
+                    },
+                    onDragEnd = {
+                        if (horizActive) {
+                            val target = swipeSeekTargetMs
+                            if (target != null) {
+                                player.seekTo(target)
+                                positionState = target
+                            }
+                        }
+                        horizActive = false
+                        swipeSeekTargetMs = null
+                    },
+                    onDragCancel = {
+                        horizActive = false
+                        swipeSeekTargetMs = null
+                    },
+                )
+            }
+            .pointerInput(locked, inPipModeState) {
+                if (locked || inPipModeState) return@pointerInput
+                detectTransformGestures { _, _, zoom, _ ->
+                    if (zoom > 1.15f && pictureFitState != "zoom") {
+                        pictureFitState = "zoom"
+                        Settings.setPictureFit(context, "zoom")
+                        seekFeedback = context.getString(R.string.player_aspect_zoom)
+                    } else if (zoom < 0.85f && pictureFitState != "fit") {
+                        pictureFitState = "fit"
+                        Settings.setPictureFit(context, "fit")
+                        seekFeedback = context.getString(R.string.player_aspect_fit)
+                    }
+                }
             },
     ) {
+        val effectiveSubBottomFrac = if (showControls && !locked && !inPipModeState) {
+            maxOf(subPositionPct / 100f, 0.26f)
+        } else {
+            subPositionPct / 100f
+        }
         // Media3 PlayerView
         AndroidView(
             factory = { ctx ->
@@ -446,7 +547,7 @@ internal fun PlayerActivity.PlayerScreen() {
             update = { view ->
                 view.resizeMode = resizeModeFor(pictureFitState)
                 view.subtitleView?.visibility = if (externalSubActiveState) android.view.View.GONE else android.view.View.VISIBLE
-                view.subtitleView?.setBottomPaddingFraction(subPositionPct / 100f)
+                view.subtitleView?.setBottomPaddingFraction(effectiveSubBottomFrac)
             },
             modifier = Modifier.fillMaxSize(),
         )
@@ -475,7 +576,7 @@ internal fun PlayerActivity.PlayerScreen() {
                     }
                 },
                 update = { subView ->
-                    subView.setBottomPaddingFraction(subPositionPct / 100f)
+                    subView.setBottomPaddingFraction(effectiveSubBottomFrac)
                     subView.setCues(
                         externalSubLinesState.map { line ->
                             androidx.media3.common.text.Cue.Builder().setText(line).build()
@@ -648,7 +749,7 @@ internal fun PlayerActivity.PlayerScreen() {
                         }
                     },
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .background(VesperColors.Base.copy(alpha = 0.8f)),
                 ) {
@@ -670,15 +771,21 @@ internal fun PlayerActivity.PlayerScreen() {
             modifier = Modifier.fillMaxSize(),
         ) {
             if (locked) {
-                Box(modifier = Modifier.fillMaxSize().systemBarsPadding().padding(16.dp)) {
-                    IconButton(
+                Box(modifier = Modifier.fillMaxSize().systemBarsPadding().padding(20.dp)) {
+                    Button(
                         onClick = { locked = false },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = VesperColors.Base.copy(alpha = 0.78f),
+                            contentColor = VesperColors.Tungsten,
+                        ),
+                        shape = CircleShape,
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .clip(CircleShape)
-                            .background(VesperColors.Base.copy(alpha = 0.65f)),
+                            .align(Alignment.BottomCenter)
+                            .height(48.dp),
                     ) {
                         Icon(Icons.Rounded.Lock, contentDescription = stringResource(R.string.player_unlock), tint = VesperColors.Tungsten)
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.player_unlock))
                     }
                 }
             } else {
@@ -832,6 +939,7 @@ internal fun PlayerActivity.PlayerScreen() {
                         modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     ) {
                         val displayPos = if (isScrubbing) scrubPosition else positionState
+                        val hasDur = durationState > 0L
                         val maxDur = durationState.coerceAtLeast(1L)
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -843,14 +951,17 @@ internal fun PlayerActivity.PlayerScreen() {
                                 color = VesperColors.TextPrimary,
                             )
                             Slider(
-                                value = displayPos.toFloat().coerceIn(0f, maxDur.toFloat()),
+                                value = if (hasDur) displayPos.toFloat().coerceIn(0f, maxDur.toFloat()) else 0f,
+                                enabled = hasDur,
                                 onValueChange = {
                                     isScrubbing = true
                                     scrubPosition = it.toLong()
                                 },
                                 onValueChangeFinished = {
-                                    player.seekTo(scrubPosition)
-                                    positionState = scrubPosition
+                                    if (hasDur) {
+                                        player.seekTo(scrubPosition)
+                                        positionState = scrubPosition
+                                    }
                                     isScrubbing = false
                                 },
                                 valueRange = 0f..maxDur.toFloat(),
@@ -862,9 +973,14 @@ internal fun PlayerActivity.PlayerScreen() {
                                 modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                             )
                             Text(
-                                text = formatDurationMs(durationState),
+                                text = if (showRemainingTime && hasDur) {
+                                    "-${formatDurationMs((durationState - displayPos).coerceAtLeast(0L))}"
+                                } else {
+                                    formatDurationMs(durationState)
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = VesperColors.TextSecondary,
+                                modifier = Modifier.clickable { showRemainingTime = !showRemainingTime },
                             )
                         }
 
@@ -890,7 +1006,8 @@ internal fun PlayerActivity.PlayerScreen() {
                                         val groups = SmartSubtitlePicker.groupByLanguage(addonSubtitlesState, wantCsv)
                                         val grp = groups.firstOrNull { it.code == activeCode }
                                         if (grp != null && grp.candidates.size > 1) {
-                                            pickBestSubtitleForLanguage(grp, triedSubUrlsState)
+                                            val nextSkip = if (triedSubUrlsState.size >= grp.candidates.size) emptySet() else triedSubUrlsState
+                                            pickBestSubtitleForLanguage(grp, nextSkip)
                                         } else {
                                             android.widget.Toast.makeText(
                                                 this@PlayerScreen,
@@ -915,6 +1032,21 @@ internal fun PlayerActivity.PlayerScreen() {
                                 Icon(Icons.Rounded.Tune, contentDescription = null, tint = VesperColors.TextPrimary, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(stringResource(R.string.details_sources), color = VesperColors.TextPrimary)
+                            }
+                            TextButton(
+                                onClick = {
+                                    val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+                                    val idx = speeds.indexOfFirst { abs(it - playbackSpeed) < 0.05f }
+                                    val nextSpeed = speeds[(idx + 1) % speeds.size]
+                                    playbackSpeed = nextSpeed
+                                    player.setPlaybackSpeed(nextSpeed)
+                                    Settings.pickedInPlayer(this@PlayerScreen, metaId, speed = nextSpeed)
+                                },
+                            ) {
+                                Text(
+                                    text = if (abs(playbackSpeed - 1f) < 0.01f) "1x" else "${"%.2f".format(java.util.Locale.US, playbackSpeed).trimEnd('0').trimEnd('.')}x",
+                                    color = if (abs(playbackSpeed - 1f) > 0.01f) VesperColors.Tungsten else VesperColors.TextPrimary,
+                                )
                             }
                             Spacer(Modifier.weight(1f))
                             val barVolPct = VolumeUi.percentFromStream(
@@ -971,6 +1103,9 @@ internal fun PlayerActivity.PlayerScreen() {
                     externalSubLinesState = liveAutoSyncer.activeLinesAt(player.currentPosition.coerceAtLeast(0L))
                 } else {
                     textRenderer?.offsetUs = clamped * 1000L
+                    if (player.playbackState == Player.STATE_READY) {
+                        player.seekTo(player.currentPosition)
+                    }
                 }
             },
             onResetSubDelay = {

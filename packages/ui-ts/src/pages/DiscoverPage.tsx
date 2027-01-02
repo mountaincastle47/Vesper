@@ -1,15 +1,26 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { PosterCard } from "../components/PosterCard";
 import { TvSelect } from "../components/TvSelect";
 import { useI18n } from "../i18n";
 import { fetchCatalog } from "@vesper/core/stremio";
 import type { MetaPreview, StremioAddon } from "@vesper/core/types";
 
+export interface DiscoverState {
+  mediaType: "movie" | "series";
+  selectedKey: string;
+  genre: string;
+  items: MetaPreview[];
+  skip: number;
+  hasMore: boolean;
+}
+
 interface Props {
   addons: StremioAddon[];
   hideRatings?: boolean;
   posterRatings?: boolean;
   rpdbApiKey?: string;
+  state?: DiscoverState;
+  onChangeState?: (next: DiscoverState) => void;
   onOpenDetails: (item: MetaPreview) => void;
   onPlayNow: (item: MetaPreview) => void;
 }
@@ -35,16 +46,26 @@ export const DiscoverPage: React.FC<Props> = ({
   hideRatings,
   posterRatings,
   rpdbApiKey,
+  state: liftedState,
+  onChangeState,
   onOpenDetails,
   onPlayNow,
 }) => {
   const { t, tGenre, tCatalogTitle } = useI18n();
-  const [mediaType, setMediaType] = useState<"movie" | "series">("movie");
-  const [selectedKey, setSelectedKey] = useState<string>("");
-  const [genre, setGenre] = useState<string>("All");
-  const [items, setItems] = useState<MetaPreview[]>([]);
-  const [skip, setSkip] = useState(0);
+  const [mediaType, setMediaType] = useState<"movie" | "series">(liftedState?.mediaType ?? "movie");
+  const [selectedKey, setSelectedKey] = useState<string>(liftedState?.selectedKey ?? "");
+  const [genre, setGenre] = useState<string>(liftedState?.genre ?? "All");
+  const [items, setItems] = useState<MetaPreview[]>(liftedState?.items ?? []);
+  const [skip, setSkip] = useState(liftedState?.skip ?? 0);
+  const [hasMore, setHasMore] = useState(liftedState?.hasMore ?? false);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+  const reqIdRef = useRef(0);
+  const skipInitialFetchRef = useRef(Boolean(liftedState && liftedState.items.length > 0));
+
+  useEffect(() => {
+    onChangeState?.({ mediaType, selectedKey, genre, items, skip, hasMore });
+  }, [mediaType, selectedKey, genre, items, skip, hasMore, onChangeState]);
 
   const catalogs = useMemo(() => {
     const out: Array<{
@@ -53,18 +74,23 @@ export const DiscoverPage: React.FC<Props> = ({
       addon: StremioAddon;
       id: string;
       type: string;
+      hasGenreExtra: boolean;
+      supportsSkip: boolean;
       genres: string[];
     }> = [];
     for (const addon of addons) {
       for (const c of addon.manifest.catalogs || []) {
         if (c.type !== mediaType) continue;
         const genreExtra = c.extra?.find((e) => e.name === "genre");
+        const skipExtra = c.extra?.find((e) => e.name === "skip");
         out.push({
           key: `${addon.transportUrl}::${c.type}::${c.id}`,
           label: `${tCatalogTitle(c.name || c.id)} (${addon.manifest.name})`,
           addon,
           id: c.id,
           type: c.type,
+          hasGenreExtra: Boolean(genreExtra),
+          supportsSkip: Boolean(skipExtra),
           genres: genreExtra?.options?.length ? genreExtra.options : DEFAULT_GENRES,
         });
       }
@@ -85,11 +111,13 @@ export const DiscoverPage: React.FC<Props> = ({
 
   const loadPage = async (reset: boolean) => {
     if (!activeCatalog) return;
+    const reqId = ++reqIdRef.current;
     const nextSkip = reset ? 0 : skip;
     setLoading(true);
+    setError(false);
     try {
       const extra: Record<string, string> = {};
-      if (genre !== "All") extra.genre = genre;
+      if (activeCatalog.hasGenreExtra && genre !== "All") extra.genre = genre;
       if (nextSkip > 0) extra.skip = String(nextSkip);
       const fetched = await fetchCatalog(
         activeCatalog.addon,
@@ -97,16 +125,27 @@ export const DiscoverPage: React.FC<Props> = ({
         activeCatalog.id,
         extra
       );
+      if (reqId !== reqIdRef.current) return;
       setItems((prev) => (reset ? fetched : [...prev, ...fetched]));
       setSkip(nextSkip + fetched.length);
+      setHasMore(activeCatalog.supportsSkip && fetched.length >= 10);
     } catch {
-      if (reset) setItems([]);
+      if (reqId !== reqIdRef.current) return;
+      setError(true);
+      if (reset) {
+        setItems([]);
+        setHasMore(false);
+      }
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) setLoading(false);
     }
   };
 
   useEffect(() => {
+    if (skipInitialFetchRef.current) {
+      skipInitialFetchRef.current = false;
+      return;
+    }
     loadPage(true);
   }, [activeCatalog?.key, genre]);
 
@@ -124,7 +163,7 @@ export const DiscoverPage: React.FC<Props> = ({
               setGenre("All");
             }}
           >
-            {t("common.films")}
+            {t("nav.movies")}
           </button>
           <button
             type="button"
@@ -150,20 +189,29 @@ export const DiscoverPage: React.FC<Props> = ({
           />
         )}
 
-        <TvSelect
-          style={{ minWidth: 220 }}
-          value={genre}
-          options={[
-            { value: "All", label: t("discover.genre_all") },
-            ...(activeCatalog?.genres || DEFAULT_GENRES).map((g) => ({ value: g, label: tGenre(g) })),
-          ]}
-          onChange={(val) => setGenre(val)}
-        />
+        {activeCatalog?.hasGenreExtra && (
+          <TvSelect
+            style={{ minWidth: 220 }}
+            value={genre}
+            options={[
+              { value: "All", label: t("discover.genre_all") },
+              ...(activeCatalog?.genres || DEFAULT_GENRES).map((g) => ({ value: g, label: tGenre(g) })),
+            ]}
+            onChange={(val) => setGenre(val)}
+          />
+        )}
       </div>
 
       {loading && items.length === 0 ? (
         <div style={{ color: "var(--text-muted)", padding: "40px 0" }}>
           {t("discover.loading")}
+        </div>
+      ) : error && items.length === 0 ? (
+        <div style={{ color: "var(--text-muted)", padding: "40px 0" }}>
+          <div style={{ marginBottom: 14 }}>{t("discover.error")}</div>
+          <button type="button" className="btn-secondary" onClick={() => loadPage(true)}>
+            {t("common.retry")}
+          </button>
         </div>
       ) : items.length === 0 ? (
         <div style={{ color: "var(--text-muted)", padding: "40px 0" }}>
@@ -185,15 +233,18 @@ export const DiscoverPage: React.FC<Props> = ({
               </div>
             ))}
           </div>
-          <div style={{ textAlign: "center", marginTop: 28 }}>
-            <button
-              className="btn-secondary"
-              disabled={loading}
-              onClick={() => loadPage(false)}
-            >
-              {loading ? t("common.loading") : t("discover.load_more")}
-            </button>
-          </div>
+          {hasMore && (
+            <div style={{ textAlign: "center", marginTop: 28 }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={loading}
+                onClick={() => loadPage(false)}
+              >
+                {loading ? t("common.loading") : t("discover.load_more")}
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>

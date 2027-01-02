@@ -23,8 +23,8 @@
   --border: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.16);
   --text: #f3f4f7;
-  --text-muted: rgba(243, 244, 247, 0.62);
-  --text-dim: rgba(243, 244, 247, 0.4);
+  --text-muted: rgba(243, 244, 247, 0.68);
+  --text-dim: rgba(243, 244, 247, 0.58);
   --accent: #e5e7eb;
   --accent-blue: #6b8aff;
   --glow: rgba(107, 138, 255, 0.24);
@@ -161,7 +161,8 @@ html.cursor-hidden * {
   transform: translateX(-64px);
   opacity: 0.25;
 }
-.nav-rail.auto-hide:hover {
+.nav-rail.auto-hide:hover,
+.nav-rail.auto-hide:focus-within {
   transform: translateX(0);
   opacity: 1;
 }
@@ -256,7 +257,13 @@ html.cursor-hidden * {
 .profile-dot {
   width: 34px;
   height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  flex-shrink: 0;
   border-radius: 50%;
+  border: none;
+  padding: 0;
+  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -269,6 +276,13 @@ html.cursor-hidden * {
 }
 .profile-dot:hover {
   transform: scale(1.08);
+}
+.profile-dot:focus-visible,
+.nav-btn:focus-visible,
+.btn-primary:focus-visible,
+.btn-secondary:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
 }
 
 /* Main Scrollable Content */
@@ -1156,6 +1170,26 @@ body.oled-mode .browse-backdrop-shade {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+.skip-pill-wrap.drawer-open {
+  right: 432px;
+}
+.timeline-buffered {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(255, 255, 255, 0.24);
+  border-radius: inherit;
+  pointer-events: none;
+}
+.timeline-span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  opacity: 0.35;
+  border-radius: inherit;
+  pointer-events: none;
 }
 .skip-pill {
   display: inline-flex;

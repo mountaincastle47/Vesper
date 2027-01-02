@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Search as SearchIcon, X } from "lucide-react";
 import { PosterCard } from "../components/PosterCard";
 import { useI18n } from "../i18n";
 import { addRecentSearch, getRecentSearches } from "@vesper/core/profiles";
-import { fetchCatalog } from "@vesper/core/stremio";
+import { DEFAULT_CINEMETA_ADDON, fetchCatalog } from "@vesper/core/stremio";
 import type { MetaPreview, StremioAddon } from "@vesper/core/types";
 
 export interface SearchState {
@@ -37,12 +37,24 @@ export const SearchPage: React.FC<Props> = ({
 }) => {
   const { t } = useI18n();
   const [loading, setLoading] = useState(false);
+  const [searchedQuery, setSearchedQuery] = useState(() => (state.results.length > 0 ? state.query.trim() : ""));
+  const [searchError, setSearchError] = useState(false);
   const [recent, setRecent] = useState<string[]>(() => getRecentSearches(profileId));
+  const reqIdRef = useRef(0);
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setRecent(getRecentSearches(profileId));
+  }, [profileId]);
 
   const runSearch = async (q: string) => {
     const trimmed = q.trim();
     if (!trimmed) return;
+    const reqId = ++reqIdRef.current;
     setLoading(true);
+    setSearchError(false);
     setRecent(addRecentSearch(profileId, trimmed));
     try {
       const searchable = addons.flatMap((addon) =>
@@ -51,26 +63,29 @@ export const SearchPage: React.FC<Props> = ({
           .map((c) => ({ addon, catalog: c }))
       );
 
+      const cinemetaAddons = addons.filter((a) => a.manifest.id === "com.linvo.cinemeta");
+      const fallbackAddon = cinemetaAddons[0] || DEFAULT_CINEMETA_ADDON;
       const targets =
         searchable.length > 0
           ? searchable
-          : addons
-              .filter((a) => a.manifest.id === "com.linvo.cinemeta")
-              .flatMap((addon) => [
-                { addon, catalog: { type: "movie", id: "top" } },
-                { addon, catalog: { type: "series", id: "top" } },
-              ]);
+          : [
+              { addon: fallbackAddon, catalog: { type: "movie", id: "top" } },
+              { addon: fallbackAddon, catalog: { type: "series", id: "top" } },
+            ];
 
       const settled = await Promise.allSettled(
         targets.map(({ addon, catalog }) =>
           fetchCatalog(addon, catalog.type, catalog.id, { search: trimmed })
         )
       );
+      if (reqId !== reqIdRef.current) return;
 
       const seen = new Set<string>();
       const merged: MetaPreview[] = [];
+      let fulfilledCount = 0;
       for (const r of settled) {
         if (r.status === "fulfilled") {
+          fulfilledCount++;
           for (const item of r.value) {
             if (!seen.has(item.id)) {
               seen.add(item.id);
@@ -79,9 +94,11 @@ export const SearchPage: React.FC<Props> = ({
           }
         }
       }
-      onChangeState({ ...state, query: q, results: merged });
+      setSearchedQuery(trimmed);
+      setSearchError(targets.length > 0 && fulfilledCount === 0);
+      onChangeState({ ...latestStateRef.current, query: q, results: merged });
     } finally {
-      setLoading(false);
+      if (reqId === reqIdRef.current) setLoading(false);
     }
   };
 
@@ -116,6 +133,7 @@ export const SearchPage: React.FC<Props> = ({
             style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", opacity: 0.5 }}
           />
           <input
+            ref={inputRef}
             className="input-field"
             style={{ width: "100%", paddingLeft: 42, paddingRight: 36, fontSize: 15 }}
             placeholder={t("search.placeholder")}
@@ -126,7 +144,15 @@ export const SearchPage: React.FC<Props> = ({
           {state.query && (
             <button
               type="button"
-              onClick={() => onChangeState({ query: "", results: [], typeFilter: "all" })}
+              onClick={() => {
+                reqIdRef.current++;
+                setLoading(false);
+                setSearchError(false);
+                setSearchedQuery("");
+                onChangeState({ query: "", results: [], typeFilter: "all" });
+                inputRef.current?.focus();
+              }}
+              aria-label={t("common.clear_search")}
               title={t("common.clear_search")}
               style={{
                 position: "absolute",
@@ -208,11 +234,19 @@ export const SearchPage: React.FC<Props> = ({
             </div>
           ))}
         </div>
+      ) : searchError && !loading ? (
+        <div style={{ color: "var(--text-muted)", paddingTop: 24 }}>
+          <div style={{ marginBottom: 14 }}>{t("search.error")}</div>
+          <button type="button" className="btn-secondary" onClick={() => runSearch(state.query)}>
+            {t("common.retry")}
+          </button>
+        </div>
       ) : (
         !loading &&
-        state.query && (
+        searchedQuery !== "" &&
+        searchedQuery === state.query.trim() && (
           <div style={{ color: "var(--text-muted)", paddingTop: 24 }}>
-            {t("search.empty", { query: state.query })}
+            {t("search.empty", { query: searchedQuery })}
           </div>
         )
       )}

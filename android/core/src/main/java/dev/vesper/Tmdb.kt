@@ -47,10 +47,11 @@ object Tmdb {
     fun cast(imdbId: String, type: String): List<CastMember> {
         val key = apiKey()
         if (key.isEmpty() || !imdbId.startsWith("tt")) return emptyList()
-        memoryCache[imdbId]?.let { return it }
+        val cacheKey = "${type}_${imdbId}_$language"
+        memoryCache[cacheKey]?.let { return it }
         return runCatching {
             val findUrl = "$BASE/find/$imdbId?api_key=$key&external_source=imdb_id"
-            val findJson = JSONObject(Http.get(findUrl, keep = true))
+            val findJson = JSONObject(Http.get(findUrl, keep = true, strict = true))
             val isMovie = type != "series"
             val primaryKey = if (isMovie) "movie_results" else "tv_results"
             val fallbackKey = if (isMovie) "tv_results" else "movie_results"
@@ -59,8 +60,8 @@ object Tmdb {
                 ?: return emptyList()
             val tmdbId = target.optInt("id").takeIf { it > 0 } ?: return emptyList()
             val mediaType = if (target.has("title")) "movie" else "tv"
-            val creditsUrl = "$BASE/$mediaType/$tmdbId/credits?api_key=$key"
-            val creditsJson = JSONObject(Http.get(creditsUrl, keep = true))
+            val creditsUrl = "$BASE/$mediaType/$tmdbId/credits?api_key=$key&language=$language"
+            val creditsJson = JSONObject(Http.get(creditsUrl, keep = true, strict = true))
 
             val directors = mutableListOf<CastMember>()
             val crewArray = creditsJson.optJSONArray("crew")
@@ -98,7 +99,7 @@ object Tmdb {
             }
 
             val list = (directors.distinctBy { it.name } + actors.distinctBy { it.name })
-            list.also { memoryCache[imdbId] = it }
+            list.also { memoryCache[cacheKey] = it }
         }.getOrDefault(emptyList())
     }
 
@@ -155,12 +156,14 @@ object Tmdb {
     // ---------- Discover: every film and show, by TMDB's discover search ----------
 
     private val pool = java.util.concurrent.Executors.newFixedThreadPool(8)
+    private val translatePool = java.util.concurrent.Executors.newFixedThreadPool(4)
     @Volatile private var metadataLanguageOverride: String = ""
 
     fun setMetadataLanguage(tag: String) {
         val clean = tag.trim()
         if (clean != metadataLanguageOverride) {
             metadataLanguageOverride = clean
+            memoryCache.clear()
             similarCache.clear()
             languagesCache.clear()
         }
@@ -332,7 +335,7 @@ object Tmdb {
         // Disk only: on this thread, so saved rows never wait behind TMDB requests on [pool].
         if (offline) return titles.forEach { json -> runCatching { details(json, true) }.getOrNull()?.let { applyTranslation(json, it.second, language) } }
         // The workers only read; the titles change here, on the caller's thread, once each answer is in.
-        val answers = pool.invokeAll(titles.map { java.util.concurrent.Callable { runCatching { details(it, offline) }.getOrNull() } },
+        val answers = translatePool.invokeAll(titles.map { java.util.concurrent.Callable { runCatching { details(it, offline) }.getOrNull() } },
             budgetMs, java.util.concurrent.TimeUnit.MILLISECONDS)
         titles.zip(answers).forEach { (json, f) ->
             if (f.isDone && !f.isCancelled) runCatching { f.get() }.getOrNull()?.let { applyTranslation(json, it.second, language) }
@@ -416,8 +419,8 @@ fun applyTranslation(json: JSONObject, t: JSONObject, language: String) {
         ?.let { json.put("genres", org.json.JSONArray(it)) }
 }
 
-/** "Épisode 3": TMDB's stand-in for a name nobody translated; the English one says more. */
-private val placeholderEpisode = Regex("""^\S+ \d+$""")
+/** "Épisode 3", "에피소드 3", "제3화": TMDB's stand-in for a name nobody translated; the English one says more. */
+private val placeholderEpisode = Regex("""^(?:\S+\s+\d+|제\s*\d+\s*화|\d+\s*화)$""")
 
 /**
  * TMDB's [season] in the app's language over Cinemeta's episodes ([videos], all seasons). A season numbered differently
@@ -425,8 +428,12 @@ private val placeholderEpisode = Regex("""^\S+ \d+$""")
  */
 fun applyEpisodes(videos: List<JSONObject>, season: Int, answer: JSONObject) {
     val own = videos.filter { it.optInt("season") == season }
+    if (own.isEmpty()) return
     val theirs = answer.optJSONArray("episodes").objects().associateBy { it.optInt("episode_number") }
-    if (own.size != theirs.size) return
+    if (theirs.isEmpty()) return
+    val matched = own.count { it.optInt("episode") in theirs }
+    val total = maxOf(own.size, theirs.size)
+    if (matched < total && (matched * 5 < total * 4 || kotlin.math.abs(own.size - theirs.size) > 1 || total < 6)) return
     for (v in own) {
         val e = theirs[v.optInt("episode")] ?: continue
         e.text("name")?.takeUnless(placeholderEpisode::matches)?.let { v.put(if (v.has("title")) "title" else "name", it) }

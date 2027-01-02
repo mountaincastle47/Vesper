@@ -37,6 +37,7 @@
     ],
     "resources": {
       "../libmpv-2.dll": "libmpv-2.dll",
+      "../mpv.exe": "portable_config/mpv/mpv.exe",
       "../portable_config": "portable_config"
     },
     "windows": {

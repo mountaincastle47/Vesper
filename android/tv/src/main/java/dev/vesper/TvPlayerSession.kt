@@ -426,7 +426,7 @@ internal fun PlayerActivity.handOff(s: Opened, position: Long, app: String): Boo
     return try {
         startActivityForResult(out, ExternalPlayer.REQUEST)
         showLoading(getString(R.string.player_other_app))
-        hideControls(force = true) // Alder's play and seek hints mean nothing while the other app plays
+        hideControls(force = true) // Vesper's play and seek hints mean nothing while the other app plays
         true
     } catch (e: android.content.ActivityNotFoundException) {
         android.util.Log.i("Vesper", "no other video player", e)

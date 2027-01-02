@@ -42,6 +42,9 @@ fun failureOf(error: Throwable): Failure = when (error) {
         in 500..599 -> Failure.SERVER
         else -> Failure.RESPONSE
     }
+    is kotlinx.coroutines.TimeoutCancellationException -> Failure.TIMEOUT
+    is com.nuvio.engine.NuvioEngineException ->
+        if (error.message?.contains("timeout", ignoreCase = true) == true) Failure.TIMEOUT else Failure.NETWORK
     is SocketTimeoutException -> Failure.TIMEOUT
     is UnknownHostException -> Failure.ADDRESS
     is ConnectException -> Failure.CONNECTION

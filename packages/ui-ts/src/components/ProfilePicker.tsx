@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
-import { Lock, Pencil, Plus, QrCode, Shield, Sparkles, UserCheck } from "lucide-react";
+import { Lock, Pencil, Plus, QrCode, RefreshCw, Shield, Sparkles, UserCheck } from "lucide-react";
 import { useI18n } from "../i18n";
 import { TvSelect } from "./TvSelect";
 import { verifyMdblistApiKey, verifyTmdbApiKey } from "@vesper/core/metadata";
@@ -29,6 +29,8 @@ export interface ProfilePickerProps {
   onProfilesChanged: () => void;
   platformOption?: ProfilePlatformOption;
   showLangToggle?: boolean;
+  isWebOS?: boolean;
+  onOpenExternalUrl?: (url: string) => void;
 }
 
 export const ProfilePicker: React.FC<ProfilePickerProps> = ({
@@ -37,6 +39,8 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
   onProfilesChanged,
   platformOption,
   showLangToggle = true,
+  isWebOS = false,
+  onOpenExternalUrl,
 }) => {
   const { lang, setLang, t } = useI18n();
 
@@ -62,6 +66,27 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
   const [linkCode, setLinkCode] = useState("");
   const [linkUrl, setLinkUrl] = useState("");
   const [qrDataUrl, setQrDataUrl] = useState("");
+  const [qrExpired, setQrExpired] = useState(false);
+  const [qrRefreshSeq, setQrRefreshSeq] = useState(0);
+
+  const formRef = useRef({ name, pin, color, shareStreams, lang });
+  formRef.current = { name, pin, color, shareStreams, lang };
+
+  const openAddModal = () => {
+    setName("");
+    setPin("");
+    setEmail("");
+    setPassword("");
+    setShareStreams(false);
+    setColor(PROFILE_COLORS[profiles.length % PROFILE_COLORS.length]);
+    setError("");
+    setLinkCode("");
+    setLinkUrl("");
+    setQrDataUrl("");
+    setQrExpired(false);
+    setAuthMode("qr");
+    setAdding(true);
+  };
 
   const [wizardProfile, setWizardProfile] = useState<Profile | null>(null);
   const [pref, setPref] = useState<StreamPreference>("best_picture");
@@ -79,29 +104,39 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
     return () => window.clearTimeout(id);
   }, [adding, wizardProfile?.id, pinTarget?.id, renameTarget?.id, profiles.length]);
 
-  // Back button closes sub-modals cleanly on LG remote
+  // Back button closes sub-modals cleanly in capture phase (prevents webOS App exit)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isUiBackKey(e)) return;
       if (renameTarget) {
         setRenameTarget(null);
         e.preventDefault();
+        e.stopPropagation();
       } else if (pinTarget) {
         setPinTarget(null);
         e.preventDefault();
+        e.stopPropagation();
       } else if (adding) {
         setAdding(false);
         e.preventDefault();
+        e.stopPropagation();
       }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [adding, pinTarget, renameTarget]);
 
   useEffect(() => {
     if (!adding || authMode !== "qr") return;
     let cancelled = false;
     let timer: number | undefined;
+    let failCount = 0;
+    const startedAt = Date.now();
+    setError("");
+    setQrExpired(false);
+    setLinkCode("");
+    setLinkUrl("");
+    setQrDataUrl("");
 
     (async () => {
       try {
@@ -113,29 +148,46 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
         if (!cancelled) setQrDataUrl(qr);
 
         timer = window.setInterval(async () => {
+          if (cancelled) return;
+          if (Date.now() - startedAt > 5 * 60_000) {
+            if (timer) window.clearInterval(timer);
+            setQrExpired(true);
+            return;
+          }
           try {
             const authKey = await readLink(res.code);
+            failCount = 0;
             if (authKey && !cancelled) {
-              window.clearInterval(timer);
-              const pinHash = pin.trim() ? await hashPin(pin.trim()) : undefined;
+              if (timer) window.clearInterval(timer);
+              const cur = formRef.current;
+              const cleanPin = cur.pin.replace(/\D/g, "").slice(0, 4);
+              const pinHash = cleanPin.length === 4 ? await hashPin(cleanPin) : undefined;
               const p = createProfile({
-                name: name || (lang === "ko" ? "거실" : "Living Room"),
+                name: cur.name.trim() || t("profile.default_name"),
                 authKey,
-                color,
+                color: cur.color,
                 pinHash,
-                shareStreams,
+                shareStreams: cur.shareStreams,
               });
               onProfilesChanged();
               setAdding(false);
               if (!p.settings.firstRunDone) setWizardProfile(p);
               else onSelect(p);
             }
-          } catch {
-            // keep polling
+          } catch (pollErr: any) {
+            failCount++;
+            const msg = String(pollErr?.message || "");
+            if (/expir|not found|invalid/i.test(msg) || failCount >= 6) {
+              if (timer) window.clearInterval(timer);
+              if (!cancelled) {
+                setQrExpired(true);
+                setError(t("profile.qr_expired"));
+              }
+            }
           }
         }, 2500);
       } catch (e: any) {
-        if (!cancelled) setError(e.message || t("addons.load_error"));
+        if (!cancelled) setError(e?.message || t("addons.load_error"));
       }
     })();
 
@@ -143,7 +195,7 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
       cancelled = true;
       if (timer) window.clearInterval(timer);
     };
-  }, [adding, authMode]);
+  }, [adding, authMode, qrRefreshSeq]);
 
   const handleTileClick = (p: Profile) => {
     if (p.pinHash) {
@@ -184,6 +236,7 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
       }
     } else {
       setPinError(t("profile.pin_wrong"));
+      setPinInput("");
     }
   };
 
@@ -200,6 +253,11 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
   const handleCreateManual = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+    const cleanPin = pin.replace(/\D/g, "");
+    if (pin.trim() && cleanPin.length !== 4) {
+      setError(t("profile.pin_invalid_4"));
+      return;
+    }
     setBusy(true);
     try {
       let authKey = "";
@@ -209,9 +267,9 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
         authKey = res.authKey;
         userEmail = res.email;
       }
-      const pinHash = pin.trim() ? await hashPin(pin.trim()) : undefined;
+      const pinHash = cleanPin.length === 4 ? await hashPin(cleanPin) : undefined;
       const p = createProfile({
-        name: name || (authMode === "guest" ? (lang === "ko" ? "게스트" : "Guest") : "Vesper"),
+        name: name.trim() || (authMode === "guest" ? t("profile.guest_name") : "Vesper"),
         authKey,
         email: userEmail,
         color,
@@ -468,10 +526,7 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
           <button
             className="profile-tile"
             data-autofocus={profiles.length === 0 ? "true" : undefined}
-            onClick={() => {
-              setAdding(true);
-              setError("");
-            }}
+            onClick={openAddModal}
           >
             <div
               className="profile-avatar-lg"
@@ -527,10 +582,15 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
             <input
               className="input-field"
               type="password"
+              inputMode="numeric"
+              maxLength={4}
               autoFocus
-              placeholder="PIN"
+              placeholder="0000"
               value={pinInput}
-              onChange={(e) => setPinInput(e.target.value)}
+              onChange={(e) => {
+                setPinInput(e.target.value.replace(/\D/g, "").slice(0, 4));
+                if (pinError) setPinError("");
+              }}
               style={{ width: "100%", marginBottom: 10 }}
             />
             {pinError && <div style={{ color: "#f87171", fontSize: 13, marginBottom: 10 }}>{pinError}</div>}
@@ -553,8 +613,12 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
               {t("profile.create_title")}
             </h2>
 
-            <div className="settings-tabs">
+            <div className="settings-tabs" role="tablist">
               <button
+                type="button"
+                role="tab"
+                aria-selected={authMode === "qr"}
+                data-autofocus={authMode === "qr" ? "true" : undefined}
                 className={`tab-btn ${authMode === "qr" ? "active" : ""}`}
                 onClick={() => setAuthMode("qr")}
               >
@@ -562,12 +626,18 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
                 {t("profile.tab_qr")}
               </button>
               <button
+                type="button"
+                role="tab"
+                aria-selected={authMode === "email"}
                 className={`tab-btn ${authMode === "email" ? "active" : ""}`}
                 onClick={() => setAuthMode("email")}
               >
                 {t("profile.tab_password")}
               </button>
               <button
+                type="button"
+                role="tab"
+                aria-selected={authMode === "guest"}
                 className={`tab-btn ${authMode === "guest" ? "active" : ""}`}
                 onClick={() => setAuthMode("guest")}
               >
@@ -597,9 +667,11 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
                   className="input-field"
                   style={{ width: "100%" }}
                   type="password"
+                  inputMode="numeric"
+                  maxLength={4}
                   placeholder="0000"
                   value={pin}
-                  onChange={(e) => setPin(e.target.value)}
+                  onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
                 />
               </div>
             </div>
@@ -636,27 +708,57 @@ export const ProfilePicker: React.FC<ProfilePickerProps> = ({
             </div>
 
             {authMode === "qr" ? (
-              <div style={{ display: "flex", alignItems: "center", background: "rgba(255,255,255,0.04)", padding: 16, borderRadius: 14 }}>
-                {qrDataUrl && (
-                  <img
-                    src={qrDataUrl}
-                    alt="Stremio QR"
-                    style={{ width: 140, height: 140, borderRadius: 10, background: "#fff", marginRight: 20 }}
-                  />
-                )}
-                <div>
-                  <div style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 6 }}>
-                    {t("profile.qr_desc")}{" "}
-                    <a href={linkUrl} target="_blank" rel="noreferrer" style={{ color: "var(--accent-blue)" }}>
-                      link.stremio.com
-                    </a>
+              <div>
+                <div style={{ display: "flex", alignItems: "center", background: "rgba(255,255,255,0.04)", padding: 16, borderRadius: 14 }}>
+                  {qrDataUrl && (
+                    <img
+                      src={qrDataUrl}
+                      alt="Stremio QR"
+                      style={{ width: 140, height: 140, borderRadius: 10, background: "#fff", marginRight: 20, opacity: qrExpired ? 0.35 : 1 }}
+                    />
+                  )}
+                  <div>
+                    <div style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 6 }}>
+                      {t("profile.qr_desc")}{" "}
+                      {isWebOS ? (
+                        <span style={{ color: "var(--accent-blue)", fontWeight: 500 }}>link.stremio.com</span>
+                      ) : onOpenExternalUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => linkUrl && onOpenExternalUrl(linkUrl)}
+                          style={{ background: "none", border: "none", padding: 0, color: "var(--accent-blue)", cursor: "pointer", textDecoration: "underline", fontSize: "inherit" }}
+                        >
+                          link.stremio.com
+                        </button>
+                      ) : (
+                        <a href={linkUrl} target="_blank" rel="noreferrer" style={{ color: "var(--accent-blue)" }}>
+                          link.stremio.com
+                        </a>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 28, fontWeight: 700, letterSpacing: "0.14em", marginBottom: 8 }}>
+                      {linkCode || "······"}
+                    </div>
+                    <div style={{ fontSize: 12, color: qrExpired ? "#fbbf24" : "var(--text-dim)" }}>
+                      {qrExpired ? t("profile.qr_expired") : t("profile.qr_waiting")}
+                    </div>
                   </div>
-                  <div style={{ fontSize: 28, fontWeight: 700, letterSpacing: "0.14em", marginBottom: 8 }}>
-                    {linkCode || "······"}
-                  </div>
-                  <div style={{ fontSize: 12, color: "var(--text-dim)" }}>
-                    {t("profile.qr_waiting")}
-                  </div>
+                </div>
+                {error && <div style={{ color: "#f87171", fontSize: 13, marginTop: 10 }}>{error}</div>}
+                <div className="btn-row" style={{ justifyContent: "flex-end", marginTop: 14 }}>
+                  {(qrExpired || error) && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => setQrRefreshSeq((n) => n + 1)}
+                    >
+                      <RefreshCw size={14} style={{ marginRight: 6 }} />
+                      {t("profile.qr_refresh")}
+                    </button>
+                  )}
+                  <button type="button" className="btn-secondary" onClick={() => setAdding(false)}>
+                    {t("common.cancel")}
+                  </button>
                 </div>
               </div>
             ) : (

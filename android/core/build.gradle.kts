@@ -66,6 +66,7 @@ dependencies {
     api("androidx.media3:media3-exoplayer:$media3")
     api("androidx.media3:media3-exoplayer-hls:$media3")
     api("androidx.media3:media3-ui:$media3")
+    api("androidx.media3:media3-session:$media3")
     testImplementation(files(rootProject.layout.buildDirectory.file("dependencies/$torrentEngineFile")))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

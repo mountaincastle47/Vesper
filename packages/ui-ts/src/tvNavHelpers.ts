@@ -5,6 +5,7 @@ export function isUiBackKey(e: KeyboardEvent): boolean {
   const kc = e.keyCode || 0;
   return (
     e.key === "Escape" ||
+    e.key === "Back" ||
     e.key === "GoBack" ||
     e.key === "BrowserBack" ||
     kc === 461 ||
@@ -13,9 +14,20 @@ export function isUiBackKey(e: KeyboardEvent): boolean {
   );
 }
 
+const TOPMOST_SCOPE_SELECTOR =
+  ".tv-select-menu, .meta-lang-dropdown-menu, .lang-dropdown-menu, .player-drawer, .modal-card";
+
 export function focusInitialInUiScope(root?: Element | null): boolean {
   if (typeof document === "undefined") return false;
-  const scope = root || document.body;
+  let scope: Element | null = root || null;
+  if (!scope) {
+    const overlays = document.querySelectorAll(TOPMOST_SCOPE_SELECTOR);
+    if (overlays.length > 0) {
+      scope = overlays[overlays.length - 1];
+    } else {
+      scope = document.body;
+    }
+  }
   if (!scope) return false;
   const auto = scope.querySelector<HTMLElement>('[data-autofocus="true"]:not([disabled])');
   if (auto) {

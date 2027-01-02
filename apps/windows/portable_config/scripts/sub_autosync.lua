@@ -20,14 +20,29 @@ local FAST_MAX_SHIFT = 180.0
 local EMB_MAX_SHIFT = 360.0
 local VAD_MAX_SHIFT = 45.0
 local HIST_BIN = 0.10
-local MIN_APPLY_OFFSET = 0.08
-local UPDATE_HYSTERESIS = 0.06
+local MIN_APPLY_OFFSET = 0.15
+local UPDATE_HYSTERESIS = 0.15
 local MAX_OBS_CUES = 18
 local MIN_OBS_CUES = 2
 local VAD_STEP = 0.05
 local VAD_MIN_SAMPLES = 240   -- 12s of playback at 20Hz (false-lock safe)
 local VAD_MAX_SAMPLES = 600   -- 30s sliding window at 20Hz
 local MAX_CACHE_ENTRIES = 160
+-- Discrete standard cinema/broadcast PAL<->NTSC ratios only (never infer arbitrary drift).
+local STANDARD_FPS_SLOPES = {
+    (25.0 - 23.976) / 25.0,
+    (23.976 - 25.0) / 23.976,
+    (25.0 - 24.0) / 25.0,
+    (24.0 - 25.0) / 24.0,
+}
+
+local function is_sdh_cue_text(raw)
+    if not raw or raw == "" then return false end
+    local s = raw:gsub("<[^>]+>", " "):gsub("{[^}]*}", " ")
+        :gsub("%[[^%]]*%]", " "):gsub("%([^%)]*%)", " ")
+        :gsub("♪", " "):gsub("♫", " ")
+    return not s:find("[%w\128-\255]")
+end
 
 -- Pre-allocated histogram buffers to avoid per-cue allocations
 local MAX_HIST_BINS = math.floor((EMB_MAX_SHIFT * 2.0) / HIST_BIN) + 2
@@ -50,7 +65,9 @@ local state = {
     anchor_attached_pos = nil,
     obs_cues = {},            -- recent { s = start_sec, e = end_sec } from embedded track
     prev_top = nil,           -- { d = offset, n = cue_count } for consecutive-cue radar consensus
-    locks = {},               -- history of high-confidence { t = mid_time, d = delay }
+    locks = {},               -- history of confirmed locks { t = mid_time, d = delay }
+    relock_cand = nil,        -- { d = offset, count = n, start_t = sec }
+    just_seeked = false,
     applied_delay = nil,
     cached_lock = false,
     provisional_lock = false, -- true if locked on 2 cues and still open to 3-6 cue verification
@@ -64,6 +81,7 @@ local state = {
     vad_active = false,
     vad_oneshot = false,
     vad_samples = {},         -- array of { t = time_pos, db = rms_db, ch = {c1,c2,c3} }
+    vad_sample_count = 0,     -- monotonic counter so eval runs at 1Hz even when window is full
     vad_last_cand = nil,      -- { d = offset, t = time_pos }
     vad_locked = false,
     vad_locked_r = -1.0,
@@ -631,6 +649,16 @@ local function find_best_offset_at_scale(obs_cues, ext_cues, current_delay, scal
         end
     end
 
+    -- Zero-bias guard: when d=0 already aligns strongly on initial lock, stay at 0.0s.
+    if not is_scaled and (current_delay == nil or current_delay == 0.0) and math.abs(fine_d) >= MIN_APPLY_OFFSET then
+        local zero_sc, zero_f1 = evaluate_offset(obs_cues, obs_merged, obs_total, win_lo, win_hi, work_ext, 0.0)
+        if zero_sc >= 0.45 and zero_sc >= fine_sc - 0.12 then
+            fine_d = 0.0
+            fine_sc = zero_sc
+            fine_f1 = zero_f1
+        end
+    end
+
     -- Stage 3: Progressive Peak-Dominance + Consecutive-Cue Consensus Gate
     local ratio = fine_sc / math.max(second_sc, 0.05)
     local margin = fine_sc - second_sc
@@ -658,8 +686,8 @@ local function find_best_offset_at_scale(obs_cues, ext_cues, current_delay, scal
             confident = true
         end
     elseif n_obs == 2 then
-        -- 2 cues alone: lock quickly on a crisp match; otherwise seed prev_top for instant 3-cue lock
-        if fine_f1 >= 0.74 and fine_sc >= 0.76 and ratio >= 1.48 and margin >= 0.20 then
+        -- 2 cues alone: require strict proof so noise never locks early
+        if span >= 3.5 and fine_f1 >= 0.82 and fine_sc >= 0.84 and ratio >= 1.65 and margin >= 0.25 then
             confident = true
         end
     elseif n_obs == 3 then
@@ -712,19 +740,18 @@ local function find_best_offset_from_cues(obs_cues, ext_cues, current_delay)
     local n_obs = #obs_cues
     if n_obs < MIN_OBS_CUES then return nil end
 
-    -- At 2 cues, search tight ±90s window for ultra-fast snap with minimal false-peak risk
+    -- At 2 cues, search tight ±180s window; at >= 6 cues compare discrete PAL<->NTSC if 1.0x score < 0.72
     local search_win = (n_obs == 2) and FAST_MAX_SHIFT or EMB_MAX_SHIFT
-    local res = find_best_offset_at_scale(obs_cues, ext_cues, current_delay, 1.0, search_win)
-    if res then return res end
-
-    -- Automatic PAL<->NTSC framerate mismatch fallback at >= 6 cues
-    if n_obs >= 6 then
+    local base = find_best_offset_at_scale(obs_cues, ext_cues, current_delay, 1.0, search_win)
+    if n_obs >= 6 and (base == nil or base.score < 0.72) then
         local r1 = find_best_offset_at_scale(obs_cues, ext_cues, nil, 25.0 / 23.976, EMB_MAX_SHIFT)
         local r2 = find_best_offset_at_scale(obs_cues, ext_cues, nil, 23.976 / 25.0, EMB_MAX_SHIFT)
-        if r1 and r2 then return (r1.score >= r2.score) and r1 or r2 end
-        return r1 or r2
+        local best_scaled = (r1 and r2) and ((r1.score >= r2.score) and r1 or r2) or (r1 or r2)
+        if best_scaled and (base == nil or best_scaled.score >= base.score + 0.08) then
+            return best_scaled
+        end
     end
-    return nil
+    return base
 end
 
 -- ============================================================================
@@ -918,7 +945,7 @@ local function find_best_offset_from_vad(vad_samples, ext_cues)
     local zero_r = corr_at_lag(0)
     local best_delta = sub_lag * VAD_STEP
     -- Zero-bias check: if 0.0s is already nearly as good and strong, stay at 0.0s
-    if zero_r >= best_r - 0.08 and zero_r >= 0.35 then
+    if zero_r >= best_r - 0.10 and zero_r >= 0.32 then
         best_delta = 0.0
         best_r = zero_r
     end
@@ -1018,6 +1045,7 @@ local function start_vad_fallback()
     if #state.ext_cues < 10 then return end
     state.vad_active = true
     state.vad_samples = {}
+    state.vad_sample_count = 0
     state.vad_last_cand = nil
     mp.command("no-osd af add @vespervad:lavfi=[astats=metadata=1:reset=1]")
     set_status("Auto-Sync: listening to audio speech…")
@@ -1033,12 +1061,13 @@ local function start_vad_fallback()
         if not raw_pos or raw_pos < 0 then return end
         local abuf = mp.get_property_number("audio-buffer", 0.2) or 0.2
         if abuf < 0 then abuf = 0 elseif abuf > 0.8 then abuf = 0.8 end
-        local pos = raw_pos + abuf + 0.10
+        local pos = raw_pos + abuf
 
         if #state.vad_samples > 0 then
             local prev_t = state.vad_samples[#state.vad_samples].t
             if pos < prev_t - 0.5 or pos > prev_t + 3.0 then
                 state.vad_samples = {}
+                state.vad_sample_count = 0
                 state.vad_last_cand = nil
                 return
             end
@@ -1072,12 +1101,19 @@ local function start_vad_fallback()
         end
 
         state.vad_samples[#state.vad_samples + 1] = { t = pos, db = rms, c1 = ch1, c2 = ch2, c3 = ch3 }
+        state.vad_sample_count = state.vad_sample_count + 1
         if #state.vad_samples > VAD_MAX_SAMPLES then
             table.remove(state.vad_samples, 1)
         end
+        -- Hard 90-second cap so Audio-VAD stops consuming CPU if dialogue never locks.
+        if state.vad_sample_count > 1800 then
+            state.vad_locked = true
+            stop_vad()
+            return
+        end
 
-        -- Evaluate every 0.5s (10 samples at 20Hz) once >= 10s collected
-        if #state.vad_samples >= VAD_MIN_SAMPLES and (#state.vad_samples % 10 == 0) then
+        -- Evaluate every 1.0s (20 samples at 20Hz) using monotonic counter so full window never spins at 20Hz
+        if #state.vad_samples >= VAD_MIN_SAMPLES and (state.vad_sample_count % 20 == 0) then
             -- If 5.1/7.1 surround, dynamically pick whichever front channel (FL/FC/FR) has highest
             -- dynamic range (p85 - p12) so BOTH AC-3/DTS (FC=3) AND AAC (FC=2) work identically!
             local eval_samples = state.vad_samples
@@ -1132,31 +1168,23 @@ local function start_vad_fallback()
                 end
                 if strong or confirmed then
                     local locked_n = #state.vad_samples
-                    local prev_r = state.vad_locked_r
-                    local should_update = (state.applied_delay == nil)
-                        or (not state.vad_oneshot and res.r >= prev_r + 0.12 and math.abs(res.offset - (state.applied_delay or 0.0)) >= 0.25)
-                    local is_final = state.vad_oneshot or (locked_n >= 440) or (res.r >= 0.58 and res.margin >= 0.16)
-                    if should_update then
-                        local final_off = (math.abs(res.offset) >= MIN_APPLY_OFFSET) and res.offset or 0.0
-                        state.applied_delay = final_off
-                        state.vad_locked_r = res.r
-                        if final_off ~= 0.0 then
-                            set_sub_delay_internal(final_off)
-                            set_status(string.format("Auto-Sync: %+.2fs (audio)", final_off))
-                            log_info("Audio-VAD locked offset=%+.2fs (n=%d r=%.3f margin=%.3f final=%s)", final_off, locked_n, res.r, res.margin, tostring(is_final))
-                        else
-                            set_status("Auto-Sync: in sync (audio)")
-                            log_info("Audio-VAD confirmed in sync (offset=%+.2fs r=%.3f)", res.offset, res.r)
-                        end
-                        if res.r >= 0.50 and res.margin >= 0.14 then
-                            save_cache_entry(state.cache_key, final_off, 0.0, pos)
-                        end
+                    local final_off = (math.abs(res.offset) >= MIN_APPLY_OFFSET) and res.offset or 0.0
+                    state.applied_delay = final_off
+                    state.vad_locked_r = res.r
+                    state.vad_locked = true
+                    state.vad_oneshot = false
+                    if final_off ~= 0.0 then
+                        set_sub_delay_internal(final_off)
+                        set_status(string.format("Auto-Sync: %+.2fs (audio)", final_off))
+                        log_info("Audio-VAD locked offset=%+.2fs (n=%d r=%.3f margin=%.3f)", final_off, locked_n, res.r, res.margin)
+                    else
+                        set_status("Auto-Sync: in sync (audio)")
+                        log_info("Audio-VAD confirmed in sync (offset=%+.2fs r=%.3f)", res.offset, res.r)
                     end
-                    if is_final then
-                        state.vad_locked = true
-                        state.vad_oneshot = false
-                        stop_vad()
+                    if res.r >= 0.50 and res.margin >= 0.14 then
+                        save_cache_entry(state.cache_key, final_off, 0.0, pos)
                     end
+                    stop_vad()
                 end
             end
         end
@@ -1197,7 +1225,8 @@ local function attach_next_anchor()
         if pick.is_bitmap or pick.score < -100 then
             start_vad_fallback()
         else
-            state.vad_warmup_timer = mp.add_timeout(2.5, function()
+            -- Wait 12s before falling back to Audio-VAD so embedded text cues have plenty of time to arrive.
+            state.vad_warmup_timer = mp.add_timeout(12.0, function()
                 state.vad_warmup_timer = nil
                 if state.anchor_sid == pick.id and #state.obs_cues == 0 and state.applied_delay == nil and not state.user_overrode then
                     start_vad_fallback()
@@ -1221,11 +1250,90 @@ local function attach_next_anchor()
     end)
 end
 
+local function record_confirmed_lock(t_mid, offset)
+    if #state.locks == 0 or math.abs(t_mid - state.locks[#state.locks].t) >= 45.0 then
+        state.locks[#state.locks + 1] = { t = t_mid, d = offset }
+        if #state.locks > 8 then table.remove(state.locks, 1) end
+    else
+        state.locks[#state.locks] = { t = t_mid, d = offset }
+    end
+    if #state.locks >= 2 then
+        local first = state.locks[1]
+        local last = state.locks[#state.locks]
+        local dt = last.t - first.t
+        if math.abs(dt) >= 180.0 then
+            local raw_slope = (last.d - first.d) / dt
+            for _, canonical in ipairs(STANDARD_FPS_SLOPES) do
+                if math.abs(raw_slope - canonical) <= 0.004 then
+                    state.drift_slope = canonical
+                    state.drift_ref_t = last.t
+                    state.drift_ref_d = last.d
+                    log_info("Locked discrete PAL<->NTSC drift slope=%.5f", canonical)
+                    ensure_drift_timer()
+                    break
+                end
+            end
+        end
+    end
+end
+
 local function apply_lock_result(res)
     if state.vad_warmup_timer then state.vad_warmup_timer:kill(); state.vad_warmup_timer = nil end
     stop_vad()
     local offset = res.offset
     local t_mid = (state.obs_cues[1].s + state.obs_cues[#state.obs_cues].e) * 0.5
+    local cur = state.applied_delay
+    local is_provisional = (res.n_cues == 2)
+
+    if cur ~= nil and not state.provisional_lock then
+        -- Healthy-offset immunity FIRST (before mutating any lock/drift state!).
+        local effective_cur = cur
+        if math.abs(state.drift_slope) >= 0.008 and state.drift_ref_t ~= nil then
+            effective_cur = state.drift_ref_d + state.drift_slope * (t_mid - state.drift_ref_t)
+        end
+        local cur_merged, cur_total = merge_intervals(state.obs_cues)
+        local cur_win_lo = state.obs_cues[1].s - 1.8
+        local cur_win_hi = state.obs_cues[#state.obs_cues].e + 1.8
+        local cur_sc = 0.0
+        if cur_total >= 1.2 then
+            for _, dlt in ipairs({ -0.20, 0.0, 0.20 }) do
+                local sc = evaluate_offset(state.obs_cues, cur_merged, cur_total, cur_win_lo, cur_win_hi, state.ext_cues, effective_cur + dlt)
+                if sc > cur_sc then cur_sc = sc end
+            end
+        end
+        if cur_sc >= 0.35 then
+            state.relock_cand = nil
+            state.just_seeked = false
+            return
+        end
+        local verified_scale = (res.detected_slope and math.abs(res.detected_slope) >= 0.008 and res.score >= cur_sc + 0.30)
+        if not verified_scale then
+            local fast_recover = state.cached_lock or (state.just_seeked and cur_sc < 0.20 and res.score >= 0.62)
+            local ultra_broken = (cur_sc < 0.20 and res.score >= 0.68 and res.f1 >= 0.62)
+            local min_delta = fast_recover and 0.60 or 1.00
+            local min_cues = fast_recover and 4 or 5
+            local min_score = state.cached_lock and 0.56 or 0.62
+            local min_f1 = state.cached_lock and 0.50 or 0.56
+            local min_gain = state.cached_lock and 0.24 or 0.30
+            local need_confirms = (fast_recover or ultra_broken) and 2 or 3
+            local need_span = fast_recover and 4.0 or (ultra_broken and 6.0 or 10.0)
+            if math.abs(offset - effective_cur) < min_delta or res.n_cues < min_cues
+                or res.score < min_score or res.f1 < min_f1 or res.score < cur_sc + min_gain then
+                return
+            end
+            local latest_s = state.obs_cues[#state.obs_cues].s
+            if state.relock_cand and math.abs(offset - state.relock_cand.d) <= 0.55 then
+                state.relock_cand.count = state.relock_cand.count + 1
+            else
+                state.relock_cand = { d = offset, count = 1, start_t = latest_s }
+            end
+            if state.relock_cand.count < need_confirms or (latest_s - state.relock_cand.start_t) < need_span then
+                return
+            end
+        end
+        state.relock_cand = nil
+        state.just_seeked = false
+    end
 
     if res.detected_slope and math.abs(res.detected_slope) >= 0.008 then
         state.drift_slope = res.detected_slope
@@ -1235,99 +1343,60 @@ local function apply_lock_result(res)
         ensure_drift_timer()
     end
 
-    if #state.locks == 0 or math.abs(t_mid - state.locks[#state.locks].t) >= 45.0 then
-        state.locks[#state.locks + 1] = { t = t_mid, d = offset }
-        if #state.locks > 8 then table.remove(state.locks, 1) end
-    else
-        state.locks[#state.locks] = { t = t_mid, d = offset }
-    end
-
-    if #state.locks >= 2 then
-        local first = state.locks[1]
-        local last = state.locks[#state.locks]
-        local dt = last.t - first.t
-        local dd = last.d - first.d
-        if math.abs(dt) >= 60.0 and math.abs(dd) >= 0.9 then
-            local slope = dd / dt
-            if math.abs(slope) >= 0.008 and math.abs(slope) <= 0.075 then
-                state.drift_slope = slope
-                state.drift_ref_t = last.t
-                state.drift_ref_d = last.d
-                log_info("Detected linear subtitle drift slope=%.5f (%.2f%%/min)", slope, slope * 100.0)
-                ensure_drift_timer()
-            end
-        end
-    end
-
-    local cur = state.applied_delay
-    local is_provisional = (res.n_cues == 2)
+    state.vad_locked = true
     if cur == nil then
-        if math.abs(offset) < MIN_APPLY_OFFSET then
-            state.applied_delay = 0.0
-            state.provisional_lock = is_provisional
+        local chosen = (math.abs(offset) < MIN_APPLY_OFFSET) and 0.0 or offset
+        state.applied_delay = chosen
+        state.provisional_lock = is_provisional
+        state.just_seeked = false
+        if chosen == 0.0 then
             set_status("Auto-Sync: in sync")
             log_info("Confirmed subtitle already in sync (offset=%+.3fs, F1=%.2f, ratio=%.2f, cues=%d)",
                 offset, res.f1, res.ratio, res.n_cues)
-            if not is_provisional then
-                save_cache_entry(state.cache_key, 0.0, state.drift_slope, t_mid)
-            end
         else
-            state.applied_delay = offset
-            state.provisional_lock = is_provisional
-            set_sub_delay_internal(offset)
-            local label = string.format("Auto-Sync: %+.2fs (locked)", offset)
-            set_status(label)
+            set_sub_delay_internal(chosen)
+            set_status(string.format("Auto-Sync: %+.2fs (locked)", chosen))
             log_info("Locked subtitle delay=%+.3fs (F1=%.2f, score=%.2f, ratio=%.2f, cues=%d)",
-                offset, res.f1, res.score, res.ratio, res.n_cues)
-            if not is_provisional then
-                save_cache_entry(state.cache_key, offset, state.drift_slope, t_mid)
-            end
+                chosen, res.f1, res.score, res.ratio, res.n_cues)
+        end
+        if not is_provisional then
+            record_confirmed_lock(t_mid, chosen)
+            save_cache_entry(state.cache_key, chosen, state.drift_slope, t_mid)
         end
     elseif not state.provisional_lock then
-        -- Stable mid-stream drift guard: once locked, evaluate the CURRENT locked delay on the
-        -- recent window. If it still matches reasonably, DO NOT degrade it with noisy jitter.
-        local cur_merged, cur_total = merge_intervals(state.obs_cues)
-        local cur_win_lo = state.obs_cues[1].s - 1.8
-        local cur_win_hi = state.obs_cues[#state.obs_cues].e + 1.8
-        local cur_sc, cur_f1 = 0.0, 0.0
-        if cur_total >= 1.2 then
-            cur_sc, cur_f1 = evaluate_offset(state.obs_cues, cur_merged, cur_total, cur_win_lo, cur_win_hi, state.ext_cues, cur)
-        end
-        if cur_sc >= 0.42 then
-            return
-        end
-        local agrees_prev = state.prev_top ~= nil and math.abs(offset - state.prev_top.d) <= 0.30
-        local margin = res.score - (res.second or 0.0)
-        if math.abs(offset - cur) >= 0.60
-            and res.n_cues >= 4
-            and res.score >= cur_sc + 0.22 then
-            state.cached_lock = false
-            state.applied_delay = offset
-            set_sub_delay_internal(offset)
-            set_status(string.format("Auto-Sync: %+.2fs (refined)", offset))
-            log_info("Mid-stream drift re-lock=%+.3fs (prev=%+.3fs, cur_f1=%.2f, new_f1=%.2f, ratio=%.2f, cues=%d)",
-                offset, cur, cur_f1, res.f1, res.ratio, res.n_cues)
-            save_cache_entry(state.cache_key, offset, state.drift_slope, t_mid)
-        end
+        local chosen = (math.abs(offset) < MIN_APPLY_OFFSET) and 0.0 or offset
+        state.cached_lock = false
+        state.applied_delay = chosen
+        set_sub_delay_internal(chosen)
+        record_confirmed_lock(t_mid, chosen)
+        set_status(chosen == 0.0 and "Auto-Sync: in sync" or string.format("Auto-Sync: %+.2fs (locked)", chosen))
+        log_info("Mid-stream re-lock=%+.3fs (prev=%+.3fs, new_f1=%.2f, ratio=%.2f, cues=%d)",
+            chosen, cur, res.f1, res.ratio, res.n_cues)
+        save_cache_entry(state.cache_key, chosen, state.drift_slope, t_mid)
+        state.obs_cues = {}
+        state.prev_top = nil
     elseif math.abs(offset - cur) >= UPDATE_HYSTERESIS or (state.provisional_lock and not is_provisional) then
         state.provisional_lock = is_provisional
         if math.abs(offset - cur) >= UPDATE_HYSTERESIS then
+            local chosen = (math.abs(offset) < MIN_APPLY_OFFSET) and 0.0 or offset
             state.cached_lock = false
-            state.applied_delay = offset
-            set_sub_delay_internal(offset)
-            set_status(string.format("Auto-Sync: %+.2fs (locked)", offset))
+            state.applied_delay = chosen
+            set_sub_delay_internal(chosen)
+            set_status(chosen == 0.0 and "Auto-Sync: in sync" or string.format("Auto-Sync: %+.2fs (locked)", chosen))
             log_info("Upgraded provisional delay=%+.3fs (prev=%+.3fs, F1=%.2f, cues=%d)",
-                offset, cur, res.f1, res.n_cues)
+                chosen, cur, res.f1, res.n_cues)
         end
         if not is_provisional then
+            record_confirmed_lock(t_mid, state.applied_delay or offset)
             save_cache_entry(state.cache_key, state.applied_delay or offset, state.drift_slope, t_mid)
         end
     end
 end
 
-local function on_embedded_cue(es, ee)
+local function on_embedded_cue(es, ee, cue_text)
     if state.user_overrode or not state.anchor_sid or #state.ext_cues < 5 then return end
     if not es or es < 0 then return end
+    if cue_text and is_sdh_cue_text(cue_text) then return end
     if not ee or ee <= es + 0.08 then ee = es + 1.8 end
     if (ee - es) > 25.0 then return end
 
@@ -1391,6 +1460,8 @@ local function reset_for_new_track(force_resync)
     state.obs_cues = {}
     state.prev_top = nil
     state.locks = {}
+    state.relock_cand = nil
+    state.just_seeked = false
     state.applied_delay = nil
     state.cached_lock = false
     state.provisional_lock = false
@@ -1472,7 +1543,10 @@ end)
 mp.register_event("seek", function()
     state.obs_cues = {}
     state.prev_top = nil
+    state.relock_cand = nil
+    state.just_seeked = true
     state.vad_samples = {}
+    state.vad_sample_count = 0
     state.vad_last_cand = nil
 end)
 
@@ -1506,7 +1580,8 @@ end)
 mp.observe_property("secondary-sub-start", "number", function(_, val)
     if not val or not state.anchor_sid then return end
     local e = mp.get_property_number("secondary-sub-end")
-    on_embedded_cue(val, e)
+    local txt = mp.get_property("secondary-sub-text")
+    on_embedded_cue(val, e, txt)
 end)
 
 mp.observe_property("sub-delay", "number", function(_, val)
@@ -1567,6 +1642,18 @@ mp.register_script_message("reset", function()
     state.drift_ref_t = nil
     set_sub_delay_internal(0.0)
     set_status("Delay reset (0.0s)")
+end)
+
+mp.register_script_message("mark-presynced", function()
+    if state.vad_warmup_timer then state.vad_warmup_timer:kill(); state.vad_warmup_timer = nil end
+    stop_vad()
+    state.vad_locked = true
+    if state.applied_delay == nil then
+        state.applied_delay = 0.0
+        state.provisional_lock = false
+        set_status("Auto-Sync: in sync")
+    end
+    log_info("Subtitle marked pre-synced; Audio-VAD disabled and live cue sync set to verification-only")
 end)
 
 mp.register_script_message("set-manual", function(val_str)

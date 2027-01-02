@@ -30,7 +30,7 @@ object Http {
         text(url, json, keep, timeoutMs, false, headers)
 
     /** [strict]: an error answer throws [HttpError] instead of handing back its page. */
-    fun bytes(url: String, strict: Boolean = false): ByteArray = request(url, null, cache = true).let { (code, body) ->
+    fun bytes(url: String, strict: Boolean = false, cache: Boolean = true): ByteArray = request(url, null, cache = cache).let { (code, body) ->
         if (strict && code >= 400) throw HttpError(code) else body
     }
 
@@ -88,23 +88,37 @@ object Http {
     // [cache]: pictures only. The response cache kept an addon's 404 and, revalidated with a 304, served it forever
     // (AIOMetadata's movie search); answers have their own copy in [saved].
     private fun request(url: String, json: String?, cache: Boolean, timeoutMs: Int = 20_000, headers: Map<String, String> = emptyMap()): Pair<Int, ByteArray> {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.useCaches = cache
-        // Not Android's "Dalvik/2.1.0": some add-ons behind Cloudflare answer that with a challenge page.
-        c.setRequestProperty("User-Agent", userAgent)
-        headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
-        c.connectTimeout = minOf(10_000, timeoutMs)
-        c.readTimeout = timeoutMs
-        if (json != null) {
-            c.requestMethod = "POST"
-            c.doOutput = true
-            c.setRequestProperty("Content-Type", "application/json")
-            c.outputStream.use { it.write(json.toByteArray()) }
+        var currentUrl = url
+        var redirects = 0
+        while (true) {
+            val c = URL(currentUrl).openConnection() as HttpURLConnection
+            c.useCaches = cache
+            c.instanceFollowRedirects = false
+            // Not Android's "Dalvik/2.1.0": some add-ons behind Cloudflare answer that with a challenge page.
+            c.setRequestProperty("User-Agent", userAgent)
+            headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+            c.connectTimeout = minOf(10_000, timeoutMs)
+            c.readTimeout = timeoutMs
+            if (json != null) {
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.outputStream.use { it.write(json.toByteArray()) }
+            }
+            val code = c.responseCode
+            if (code in setOf(301, 302, 303, 307, 308) && redirects < 5) {
+                val loc = c.getHeaderField("Location")
+                if (!loc.isNullOrBlank()) {
+                    runCatching { c.inputStream.close() }
+                    currentUrl = URL(URL(currentUrl), loc).toString()
+                    redirects++
+                    continue
+                }
+            }
+            // Stremio's API puts its JSON error in the body of a failed response too, so read it either way.
+            val stream = (if (code < 400) c.inputStream else c.errorStream) ?: throw HttpError(code)
+            return code to stream.use { it.readLimited(MAX_ANSWER) }
         }
-        // Stremio's API puts its JSON error in the body of a failed response too, so read it either way.
-        val code = c.responseCode
-        val stream = (if (code < 400) c.inputStream else c.errorStream) ?: throw HttpError(code)
-        return code to stream.use { it.readLimited(MAX_ANSWER) }
     }
 
     private const val MAX_ANSWER = 64 * 1024 * 1024 // more than any catalog; a bigger answer is a fault, not data

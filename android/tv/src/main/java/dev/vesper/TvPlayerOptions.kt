@@ -170,7 +170,7 @@ internal fun PlayerActivity.openOptions() {
         clipChildren = true
         background = videoGlass(14)
     }
-    val sheetWidth = dp(460)
+    val sheetWidth = minOf(dp(460), (resources.displayMetrics.widthPixels * 0.48f).toInt())
     options.addView(sheet, FrameLayout.LayoutParams(sheetWidth, resources.displayMetrics.heightPixels - dp(54)).apply {
         leftMargin = dp(27); topMargin = dp(27)
     })
@@ -365,7 +365,7 @@ internal fun PlayerActivity.openOptions() {
             setTextColor(TEXT)
             setHintTextColor(TEXT_3)
         }
-        android.app.AlertDialog.Builder(this@openOptions)
+        android.app.AlertDialog.Builder(this@openOptions, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle(R.string.timing_type_title)
             .setView(input)
             .setPositiveButton(R.string.timing_type_apply) { _, _ ->
@@ -441,15 +441,16 @@ internal fun PlayerActivity.openOptions() {
     }
 
     fun timingPill(label: String, isReset: Boolean = false, onClick: () -> Unit) = text(label, SMALL, bold = true,
-        color = if (isReset && subDelay == 0L) TEXT_3 else TEXT_2).apply {
+        color = if (isReset && effectiveDelay() == 0L) TEXT_3 else TEXT_2).apply {
         if (isReset) timingResetPills.add(this)
         gravity = Gravity.CENTER
         maxLines = 1
         background = glass(8)
         rowFocus(8, rest = { glass(8) }) { has ->
+            val curDelay = effectiveDelay()
             setTextColor(when {
                 has -> TEXT
-                isReset && subDelay != 0L -> TUNGSTEN
+                isReset && curDelay != 0L -> TUNGSTEN
                 isReset -> TEXT_3
                 else -> TEXT_2
             })
@@ -614,7 +615,7 @@ internal fun PlayerActivity.openOptions() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             val minus = timingPill("\u2212 0.25s") { adjustTiming(-250L) }
-            val reset = timingPill(timing(subDelay), isReset = true) { resetTiming() }.also { quickTimingValue = it }
+            val reset = timingPill(timing(effectiveDelay()), isReset = true) { resetTiming() }.also { quickTimingValue = it }
             val plus = timingPill("+ 0.25s") { adjustTiming(+250L) }
             val onUpToLastTrack = View.OnKeyListener { _, keyCode, event ->
                 if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_DPAD_UP) {
@@ -720,12 +721,12 @@ internal fun PlayerActivity.openOptions() {
                 return
             }
 
-            val i = subChoices.indexOfFirst { it.id == track.id }
-            if (i < 0) return
+            val rawIdx = track.id.removePrefix("sub:").toIntOrNull() ?: return
+            if (rawIdx > 0 && rawIdx - 1 !in subs.indices) return
             deactivateExternalSubtitle()
             val p = player.trackSelectionParameters.buildUpon()
-            val lang = if (i == 0) "" else subs[i - 1].getTrackFormat(0).language
-            if (i == 0) {
+            val lang = if (rawIdx == 0) "" else subs[rawIdx - 1].getTrackFormat(0).language
+            if (rawIdx == 0) {
                 selectedAddonLangCode = null
                 triedAddonSubUrls.clear()
             } else {
@@ -734,17 +735,17 @@ internal fun PlayerActivity.openOptions() {
                 selectedAddonLangCode = norm
             }
             remember(lang, addonFile = false,
-                pick = if (i == 0) "" else "file:" + subs[i - 1].getTrackFormat(0).id.orEmpty())
-            if (i != 0) {
+                pick = if (rawIdx == 0) "" else "file:" + subs[rawIdx - 1].getTrackFormat(0).id.orEmpty())
+            if (rawIdx != 0) {
                 track.langCode?.let { Settings.addRecentSubtitle(this@openOptions, it) }
             }
-            player.trackSelectionParameters = if (i == 0) {
+            player.trackSelectionParameters = if (rawIdx == 0) {
                 p.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
             } else {
                 p.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                    .setOverrideForType(TrackSelectionOverride(subs[i - 1].mediaTrackGroup, 0)).build()
+                    .setOverrideForType(TrackSelectionOverride(subs[rawIdx - 1].mediaTrackGroup, 0)).build()
             }
-            chosenSubIndex = i
+            chosenSubIndex = rawIdx
             currentSelectedSubId = track.id
             updateSubSelection(track.id)
         }
@@ -947,7 +948,7 @@ internal fun PlayerActivity.openOptions() {
 
     // Sync & Style tab setup
     fun timingHeading(delay: Long) = getString(R.string.subtitle_timing_heading, timing(delay))
-    val timingHeader = caps(timingHeading(subDelay), TUNGSTEN)
+    val timingHeader = caps(timingHeading(effectiveDelay()), TUNGSTEN)
     syncTimingHeader = timingHeader
     syncPanel.addView(timingHeader, wrap().apply { topMargin = dp(4); bottomMargin = dp(8) })
 
@@ -1086,7 +1087,7 @@ internal fun PlayerActivity.openOptions() {
         orientation = LinearLayout.VERTICAL
         val head = text(R.string.player_change_stream_arrow, BODY, bold = true).apply { setPadding(dp(10), dp(5), dp(10), dp(3)) }
         addView(head, wrap())
-        val label = sources[at].stream.label.split(DOT.trim()).map { it.trim() }.filter { it.isNotEmpty() }
+        val label = sources.getOrNull(at)?.stream?.label.orEmpty().split(DOT.trim()).map { it.trim() }.filter { it.isNotEmpty() }
         addView(text((label.drop(1) + label.take(1)).joinToString(DOT), SMALL, color = TEXT_3).apply {
             setPadding(dp(10), 0, dp(10), 0)
         }, wrap())

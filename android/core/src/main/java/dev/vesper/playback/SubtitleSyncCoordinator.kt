@@ -5,7 +5,6 @@ package dev.vesper.playback
  */
 object SubtitleSyncCoordinator {
     const val SYNC_CACHE_PREFS = "vesper_sub_sync_cache"
-    const val LEGACY_SYNC_CACHE_PREFS = "alder_sub_sync_cache"
     const val MAX_MANUAL_DELAY_MS = 360_000L
 
     fun clampDelayMs(delayMs: Long): Long =

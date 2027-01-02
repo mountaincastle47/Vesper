@@ -33,7 +33,7 @@ class FailuresTest {
         val remote = JSONObject("""{"_id":"tt1","type":"movie","_mtime":"2026-11-13T10:00:00.000Z","removed":false,
             "state":{"video_id":"tt1","timeOffset":4000,"duration":100000,"timeWatched":4000,"overallTimeWatched":5000,"watched":"existing"}}""")
         val checkpoint = JSONObject("""{"_id":"tt1","type":"movie","_mtime":"2026-11-13T10:01:00.000Z","removed":true,
-            "alderProvisional":true,"state":{"video_id":"tt1","timeOffset":12000,"duration":100000,"timeWatched":8000,"overallTimeWatched":8000}}""")
+            "vesperProvisional":true,"state":{"video_id":"tt1","timeOffset":12000,"duration":100000,"timeWatched":8000,"overallTimeWatched":8000}}""")
         assertTrue(newerProgress(checkpoint, remote))
         assertFalse(newerProgress(remote, checkpoint))
         val merged = applyProgress(checkpoint, remote)
@@ -41,7 +41,7 @@ class FailuresTest {
         assertEquals(12_000L, Library.resumeAt(merged, "tt1"))
         assertEquals(13_000L, merged.state.getLong("overallTimeWatched"))
         assertEquals("existing", merged.state.getString("watched"))
-        assertFalse(merged.has("alderProvisional"))
+        assertFalse(merged.has("vesperProvisional"))
         assertEquals(4000L, Library.resumeAt(remote, "tt1"))
     }
 
@@ -49,11 +49,11 @@ class FailuresTest {
         val checkpoint = Library.newItem("tt1", "movie", "Movie", null).apply {
             Library.record(this, "tt1", 12_000L, 100_000L, 12_000L)
             put("_mtime", "2026-11-13T10:01:00.000Z")
-            put("alderProvisional", true)
+            put("vesperProvisional", true)
         }
 
         val reloaded = applyProgress(checkpoint, null)
-        assertTrue(reloaded.optBoolean("alderProvisional"))
+        assertTrue(reloaded.optBoolean("vesperProvisional"))
 
         Library.record(reloaded, "tt1", 25_000L, 100_000L, 13_000L)
         reloaded.put("_mtime", "2026-11-13T10:02:00.000Z")
@@ -64,7 +64,7 @@ class FailuresTest {
         assertTrue(Library.inList(merged))
         assertEquals(25_000L, Library.resumeAt(merged, "tt1"))
         assertEquals("existing", merged.state.getString("watched"))
-        assertFalse(merged.has("alderProvisional"))
+        assertFalse(merged.has("vesperProvisional"))
     }
 
     @Test fun offlineEpisodeCompletionMergesWatchedBitfieldAndTimesWatched() {
@@ -85,7 +85,7 @@ class FailuresTest {
             Library.markWatched(this, videos, "tt2:1:2")
             Library.stopped(this, "tt2:1:3")
             put("_mtime", "2026-11-13T10:05:00.000Z")
-            put("alderProvisional", true)
+            put("vesperProvisional", true)
         }
 
         val merged = applyProgress(checkpoint, remote)
@@ -95,7 +95,7 @@ class FailuresTest {
         assertEquals(setOf("tt2:1:1", "tt2:1:2"), Library.watched(merged, videos))
         assertEquals(2, merged.state.optInt("timesWatched"))
         assertEquals(0, merged.state.optInt("flaggedWatched"))
-        assertFalse(merged.has("alderProvisional"))
+        assertFalse(merged.has("vesperProvisional"))
     }
 
     @Test fun offlineEpisodeCompletionPreservesAllCloudWatchedMarks() {
@@ -115,7 +115,7 @@ class FailuresTest {
             Library.markWatched(this, videos, "tt2:1:2")
             Library.stopped(this, "tt2:1:3")
             put("_mtime", "2026-11-13T10:05:00.000Z")
-            put("alderProvisional", true)
+            put("vesperProvisional", true)
         }
 
         val merged = applyProgress(checkpoint, remote)
@@ -146,7 +146,7 @@ class FailuresTest {
             Library.markWatched(this, videosWithSpecial, "tt2:1:2")
             Library.stopped(this, "tt2:1:3")
             put("_mtime", "2026-11-13T10:05:00.000Z")
-            put("alderProvisional", true)
+            put("vesperProvisional", true)
         }
 
         val merged = applyProgress(checkpoint, remote)
@@ -166,7 +166,7 @@ class FailuresTest {
             Library.markWatched(this, videosWithoutSpecial, "tt2:1:2")
             Library.stopped(this, "tt2:1:3")
             put("_mtime", "2026-11-13T10:05:00.000Z")
-            put("alderProvisional", true)
+            put("vesperProvisional", true)
         }
         val mergedReverse = applyProgress(checkpointWithoutSpecial, remoteWithSpecial)
         assertEquals(setOf("tt2:1:1", "tt2:1:2", "tt2:1:3"), Library.watched(mergedReverse, videosWithSpecial))
@@ -193,7 +193,7 @@ class FailuresTest {
             Library.markWatched(this, videos, "tt2:2:1")
             Library.stopped(this, "tt2:2:2")
             put("_mtime", "2026-11-13T10:05:00.000Z")
-            put("alderProvisional", true)
+            put("vesperProvisional", true)
         }
 
         val merged = applyProgress(checkpoint, remote)
@@ -218,7 +218,7 @@ class FailuresTest {
         val partial = Library.newItem("tt2", "series", "Show", null).apply {
             Library.record(this, "tt2:1:2", 120_000L, 1_800_000L, 120_000L)
             put("_mtime", "2026-11-13T10:05:00.000Z")
-            put("alderProvisional", true)
+            put("vesperProvisional", true)
         }
 
         val mergedPartial = applyProgress(partial, remote)
@@ -245,7 +245,7 @@ class FailuresTest {
             Library.record(this, "tt3:1:1", 1_650_000L, 1_800_000L, 1_650_000L)
             Library.stopped(this, "tt3:1:2")
             put("_mtime", "2026-11-13T10:05:00.000Z")
-            put("alderProvisional", true)
+            put("vesperProvisional", true)
         }
 
         val merged = applyProgress(checkpoint, remote)
@@ -254,7 +254,7 @@ class FailuresTest {
         assertTrue(Library.nextEpisodePending(merged))
         assertEquals(1, merged.state.optInt("timesWatched"))
         assertEquals(0, merged.state.optInt("flaggedWatched"))
-        assertFalse(merged.has("alderProvisional"))
+        assertFalse(merged.has("vesperProvisional"))
     }
 
     @Test fun consecutiveOfflineEpisodeCompletionsAccumulateWithoutCloudCache() {
@@ -298,7 +298,7 @@ class FailuresTest {
             assertEquals(3, merged.state.optInt("timesWatched"))
             assertEquals("tt2:1:4", Library.savedVideoId(merged))
             assertTrue(Library.nextEpisodePending(merged))
-            assertFalse(merged.has("alderProvisional"))
+            assertFalse(merged.has("vesperProvisional"))
 
             // A subsequent partial offline watch without new marks keeps the prior offline watched marks intact.
             val ep4Partial = Library.newItem("tt2", "series", "Show", null).apply {

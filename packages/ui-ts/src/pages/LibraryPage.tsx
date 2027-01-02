@@ -1,25 +1,51 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
 import { PosterCard } from "../components/PosterCard";
 import { TvSelect } from "../components/TvSelect";
 import { useI18n } from "../i18n";
 import type { MetaPreview } from "@vesper/core/types";
 
+export type LibrarySortBy = "recent" | "title" | "year" | "rating";
+
+export interface LibraryState {
+  query: string;
+  typeFilter: "all" | "movie" | "series";
+  genreFilter: string;
+  decadeFilter: string;
+  sortBy: LibrarySortBy;
+}
+
 interface Props {
   items: MetaPreview[];
   hideRatings?: boolean;
   posterRatings?: boolean;
   rpdbApiKey?: string;
+  state?: LibraryState;
+  onChangeState?: (next: LibraryState) => void;
   onOpenDetails: (item: MetaPreview) => void;
   onPlayNow: (item: MetaPreview) => void;
 }
 
-export const LibraryPage: React.FC<Props> = ({ items, hideRatings, posterRatings, rpdbApiKey, onOpenDetails, onPlayNow }) => {
-  const { t, tGenre } = useI18n();
-  const [query, setQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState<"all" | "movie" | "series">("all");
-  const [genreFilter, setGenreFilter] = useState<string>("All");
-  const [decadeFilter, setDecadeFilter] = useState<string>("All");
+export const LibraryPage: React.FC<Props> = ({
+  items,
+  hideRatings,
+  posterRatings,
+  rpdbApiKey,
+  state: liftedState,
+  onChangeState,
+  onOpenDetails,
+  onPlayNow,
+}) => {
+  const { lang, t, tGenre } = useI18n();
+  const [query, setQuery] = useState(liftedState?.query ?? "");
+  const [typeFilter, setTypeFilter] = useState<"all" | "movie" | "series">(liftedState?.typeFilter ?? "all");
+  const [genreFilter, setGenreFilter] = useState<string>(liftedState?.genreFilter ?? "All");
+  const [decadeFilter, setDecadeFilter] = useState<string>(liftedState?.decadeFilter ?? "All");
+  const [sortBy, setSortBy] = useState<LibrarySortBy>(liftedState?.sortBy ?? "recent");
+
+  useEffect(() => {
+    onChangeState?.({ query, typeFilter, genreFilter, decadeFilter, sortBy });
+  }, [query, typeFilter, genreFilter, decadeFilter, sortBy, onChangeState]);
 
   const genres = useMemo(() => {
     const s = new Set<string>();
@@ -39,9 +65,22 @@ export const LibraryPage: React.FC<Props> = ({ items, hideRatings, posterRatings
     return ["All", ...Array.from(s).sort().reverse()];
   }, [items]);
 
+  useEffect(() => {
+    if (genreFilter !== "All" && !genres.includes(genreFilter)) setGenreFilter("All");
+  }, [genres, genreFilter]);
+
+  useEffect(() => {
+    if (decadeFilter !== "All" && !decades.includes(decadeFilter)) setDecadeFilter("All");
+  }, [decades, decadeFilter]);
+
+  const formatDecade = (d: string) => {
+    if (d === "All") return t("common.all");
+    return lang === "ko" ? `${d.replace(/s$/i, "")}년대` : d;
+  };
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return items.filter((it) => {
+    const list = items.filter((it) => {
       if (typeFilter !== "all" && it.type !== typeFilter) return false;
       if (genreFilter !== "All" && !it.genres?.includes(genreFilter)) return false;
       if (decadeFilter !== "All") {
@@ -58,7 +97,21 @@ export const LibraryPage: React.FC<Props> = ({ items, hideRatings, posterRatings
       }
       return true;
     });
-  }, [items, query, typeFilter, genreFilter, decadeFilter]);
+    if (sortBy === "title") {
+      return [...list].sort((a, b) => a.name.localeCompare(b.name));
+    }
+    if (sortBy === "year") {
+      const yr = (it: MetaPreview) => parseInt((it.releaseInfo || String(it.year || "")).match(/\d{4}/)?.[0] || "0", 10);
+      return [...list].sort((a, b) => yr(b) - yr(a));
+    }
+    if (sortBy === "rating") {
+      const rt = (it: MetaPreview) => parseFloat(it.imdbRating || "0") || 0;
+      return [...list].sort((a, b) => rt(b) - rt(a));
+    }
+    return list;
+  }, [items, query, typeFilter, genreFilter, decadeFilter, sortBy]);
+
+  const hasFilters = Boolean(query.trim() || typeFilter !== "all" || genreFilter !== "All" || decadeFilter !== "All");
 
   return (
     <div className="page-pad">
@@ -107,13 +160,13 @@ export const LibraryPage: React.FC<Props> = ({ items, hideRatings, posterRatings
               className={`tab-btn ${typeFilter === tKey ? "active" : ""}`}
               onClick={() => setTypeFilter(tKey)}
             >
-              {tKey === "all" ? t("common.all") : tKey === "movie" ? t("common.films") : t("common.series")}
+              {tKey === "all" ? t("common.all") : tKey === "movie" ? t("nav.movies") : t("common.series")}
             </button>
           ))}
         </div>
 
         <TvSelect
-          style={{ marginRight: 12, minWidth: 220 }}
+          style={{ marginRight: 12, minWidth: 200 }}
           value={genreFilter}
           options={genres.map((g) => ({
             value: g,
@@ -123,19 +176,31 @@ export const LibraryPage: React.FC<Props> = ({ items, hideRatings, posterRatings
         />
 
         <TvSelect
-          style={{ minWidth: 200 }}
+          style={{ marginRight: 12, minWidth: 185 }}
           value={decadeFilter}
           options={decades.map((d) => ({
             value: d,
-            label: t("library.decade_prefix", { decade: d === "All" ? t("common.all") : d }),
+            label: t("library.decade_prefix", { decade: formatDecade(d) }),
           }))}
           onChange={(val) => setDecadeFilter(val)}
+        />
+
+        <TvSelect
+          style={{ minWidth: 200 }}
+          value={sortBy}
+          options={[
+            { value: "recent", label: t("library.sort_recent") },
+            { value: "title", label: t("library.sort_title") },
+            { value: "year", label: t("library.sort_year") },
+            { value: "rating", label: t("library.sort_rating") },
+          ]}
+          onChange={(val) => setSortBy(val as LibrarySortBy)}
         />
       </div>
 
       {filtered.length === 0 ? (
         <div style={{ color: "var(--text-muted)", padding: "40px 0" }}>
-          {t("library.empty")}
+          {items.length === 0 && !hasFilters ? t("library.empty_all") : t("library.empty")}
         </div>
       ) : (
         <div style={{ display: "flex", flexWrap: "wrap" }}>

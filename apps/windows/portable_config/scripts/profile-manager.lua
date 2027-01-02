@@ -27,7 +27,7 @@
     v4.0 - Added release group detection, anti-tier blocking
   
   @requires
-    - Stremio Kai's mpv-bridge.js v2.0+ (handles DB-based anime detection with caching)
+    - Vesper's profile manager (handles anime detection with caching)
     - mpv.conf profiles: sdr, anime-sdr (base profiles only)
   
   Architecture:

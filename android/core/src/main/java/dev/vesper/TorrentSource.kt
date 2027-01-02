@@ -123,67 +123,87 @@ class TorrentSource private constructor(val infoHash: String, val fileIndex: Int
         episode: Pair<Int, Int>? = null,
         canceled: () -> Boolean = { false },
     ): Opened {
+        runCatching {
+            check(android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+                "TorrentSource.open must not be called on the main thread"
+            }
+        }
         if (canceled()) throw CancellationException("torrent open canceled")
-        try {
-            return engineThread.submit<Opened> {
-                if (canceled()) throw CancellationException("torrent open canceled")
-                val cache = File(context.cacheDir, "torrent")
-                val engine = NuvioEngine.create(NuvioEngineConfig(
-                    dataDirectory = File(cache, "data"),
-                    cacheDirectory = File(cache, "payload"),
-                    memoryCacheCapacityBytes = 16L * 1024 * 1024,
-                    diskCacheCapacityBytes = 256L * 1024 * 1024,
-                    torrentProfile = NuvioTorrentProfile.Soft,
-                    uploadMode = NuvioUploadMode.Disabled,
-                    // The engine's default ends a stream after 30 s without a read: a pause, or the player's full buffer
-                    // near the end, then left the player waiting for bytes that never came. NuvioTV turns it off too.
-                    streamInactivityTimeoutMilliseconds = 0,
-                ))
-                logInfo("P2P engine created: $infoHash")
-                val stopped = AtomicBoolean(false)
-                fun stop() {
-                    if (!stopped.compareAndSet(false, true)) return
+        val future = engineThread.submit<Opened> {
+            if (canceled()) throw CancellationException("torrent open canceled")
+            // Ensure any previous engine is closed before opening a new one on the shared data directory.
+            activeStop.getAndSet(null)?.invoke()
+            val cache = File(context.cacheDir, "torrent")
+            cache.listFiles()?.filter { it.isDirectory && it.name.startsWith("payload") }?.forEach {
+                runCatching { it.deleteRecursively() }
+            }
+            val payloadDir = File(cache, "payload-${payloadSeq.incrementAndGet()}").apply { mkdirs() }
+            val engine = NuvioEngine.create(NuvioEngineConfig(
+                dataDirectory = File(cache, "data"),
+                cacheDirectory = payloadDir,
+                memoryCacheCapacityBytes = 16L * 1024 * 1024,
+                diskCacheCapacityBytes = 256L * 1024 * 1024,
+                torrentProfile = NuvioTorrentProfile.Soft,
+                uploadMode = NuvioUploadMode.Disabled,
+                // The engine's default ends a stream after 30 s without a read: a pause, or the player's full buffer
+                // near the end, then left the player waiting for bytes that never came. NuvioTV turns it off too.
+                streamInactivityTimeoutMilliseconds = 0,
+            ))
+            logInfo("P2P engine created: $infoHash")
+            val stopped = AtomicBoolean(false)
+            lateinit var stopFn: () -> Unit
+            stopFn = {
+                if (stopped.compareAndSet(false, true)) {
+                    activeStop.compareAndSet(stopFn, null)
                     try {
                         engine.close()
                     } finally {
-                        File(cache, "payload").deleteRecursively()
+                        payloadDir.deleteRecursively()
                         logInfo("P2P engine closed: $infoHash")
                     }
                 }
-                try {
-                    val stream = runBlocking {
-                        withTimeout(CONNECT_WAIT) {
-                            withCancellation(canceled) {
-                                if (canceled()) throw CancellationException("torrent open canceled")
-                                val id = engine.addMagnet(magnet)
-                                if (canceled()) throw CancellationException("torrent open canceled")
-                                val index = fileIndex ?: episode?.let {
-                                    checkNotNull(torrentEpisodeFileIndex(torrentFiles(engine, id, canceled), it)) {
-                                        "torrent has no unique file for the requested episode $it"
-                                    }
+            }
+            activeStop.set(stopFn)
+            try {
+                val stream = runBlocking {
+                    withTimeout(CONNECT_WAIT) {
+                        withCancellation(canceled) {
+                            if (canceled()) throw CancellationException("torrent open canceled")
+                            val id = engine.addMagnet(magnet)
+                            if (canceled()) throw CancellationException("torrent open canceled")
+                            val index = fileIndex ?: episode?.let {
+                                checkNotNull(torrentEpisodeFileIndex(torrentFiles(engine, id, canceled), it)) {
+                                    "torrent has no unique file for the requested episode $it"
                                 }
-                                if (canceled()) throw CancellationException("torrent open canceled")
-                                val prepared = engine.prepareStream(id, index, filename.takeIf { index == null })
-                                if (canceled()) throw CancellationException("torrent open canceled")
-                                check(index == null || prepared.fileIndex == index) { "the torrent has no file $index" }
-                                prepared
                             }
+                            if (canceled()) throw CancellationException("torrent open canceled")
+                            val prepared = engine.prepareStream(id, index, filename.takeIf { index == null })
+                            if (canceled()) throw CancellationException("torrent open canceled")
+                            check(index == null || prepared.fileIndex == index) { "the torrent has no file $index" }
+                            prepared
                         }
                     }
-                    logInfo("P2P engine ready: $infoHash -> ${stream.url}")
-                    val opened = Opened(stream.url, emptyMap(), startWait = START_WAIT, readTimeoutMs = READ_WAIT) {
-                        engineThread.execute(::stop)
-                    }
-                    if (canceled()) {
-                        stop()
-                        throw CancellationException("torrent open canceled")
-                    }
-                    opened
-                } catch (e: Throwable) {
-                    stop()
-                    throw e
                 }
-            }.get()
+                logInfo("P2P engine ready: $infoHash -> ${stream.url}")
+                val opened = Opened(stream.url, emptyMap(), startWait = START_WAIT, readTimeoutMs = READ_WAIT) {
+                    engineThread.execute(stopFn)
+                }
+                if (canceled()) {
+                    stopFn()
+                    throw CancellationException("torrent open canceled")
+                }
+                opened
+            } catch (e: Throwable) {
+                stopFn()
+                throw e
+            }
+        }
+        try {
+            return future.get()
+        } catch (e: InterruptedException) {
+            future.cancel(true)
+            Thread.currentThread().interrupt()
+            throw CancellationException("torrent open interrupted")
         } catch (e: ExecutionException) {
             throw e.cause ?: e
         }
@@ -201,6 +221,8 @@ class TorrentSource private constructor(val infoHash: String, val fileIndex: Int
 
         // One thread for every engine start and stop, in order: two engines must never share the cache at once.
         private val engineThread = Executors.newSingleThreadExecutor()
+        private val activeStop = java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>(null)
+        private val payloadSeq = java.util.concurrent.atomic.AtomicLong(0L)
         private const val CONNECT_WAIT = 45_000L // ms to find peers and the file before the source fails
         private const val START_WAIT = 45_000L // ms from the link to the first picture: the first pieces come from peers
         private const val READ_WAIT = 35_000 // ms a read may wait for a piece

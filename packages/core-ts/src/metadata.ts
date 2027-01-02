@@ -11,6 +11,11 @@ import type {
 const metaCache = new TtlCache<EnrichedMetadata>(30 * 60_000, 250);
 const animeScheduleCache = new TtlCache<MetaPreview[]>(15 * 60_000, 10);
 
+export function clearMetadataCaches(): void {
+  metaCache.clear();
+  animeScheduleCache.clear();
+}
+
 export const DEFAULT_RPDB_KEY = "t0-free-rpdb";
 export const DEFAULT_TMDB_KEY = "";
 let buildDefaultTmdbKey = "";
@@ -25,7 +30,7 @@ export function getDefaultTmdbKey(): string {
 
 export async function verifyRpdbApiKey(
   apiKey: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; code?: "INVALID_KEY" | "NETWORK_ERROR" | "HTTP_ERROR" }> {
   const key = apiKey.trim();
   if (!key) return { ok: true };
   try {
@@ -37,16 +42,16 @@ export async function verifyRpdbApiKey(
       try {
         const parsed = JSON.parse(res.body);
         if (parsed && parsed.valid === false) {
-          return { ok: false, error: "Invalid RPDB API key" };
+          return { ok: false, code: "INVALID_KEY", error: "Invalid RPDB API key" };
         }
       } catch {
         // treat 200 as valid
       }
       return { ok: true };
     }
-    return { ok: false, error: `Invalid RPDB API key (HTTP ${res.status})` };
-  } catch (err: any) {
-    return { ok: false, error: err?.message || "Could not reach RPDB to verify key" };
+    return { ok: false, code: res.status === 401 || res.status === 403 ? "INVALID_KEY" : "HTTP_ERROR", error: `Invalid RPDB API key (HTTP ${res.status})` };
+  } catch {
+    return { ok: false, code: "NETWORK_ERROR", error: "Could not reach RPDB to verify key" };
   }
 }
 
@@ -100,7 +105,7 @@ export function resolvePosterWithRatings(
 
 export async function verifyTmdbApiKey(
   apiKey: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; code?: "INVALID_KEY" | "NETWORK_ERROR" | "HTTP_ERROR" }> {
   const key = apiKey.trim();
   if (!key) return { ok: true };
   try {
@@ -113,19 +118,20 @@ export async function verifyTmdbApiKey(
       const parsed = JSON.parse(res.body);
       return {
         ok: false,
+        code: res.status === 401 || res.status === 403 ? "INVALID_KEY" : "HTTP_ERROR",
         error: parsed.status_message || `Invalid TMDB API key (HTTP ${res.status})`,
       };
     } catch {
-      return { ok: false, error: `Invalid TMDB API key (HTTP ${res.status})` };
+      return { ok: false, code: res.status === 401 || res.status === 403 ? "INVALID_KEY" : "HTTP_ERROR", error: `Invalid TMDB API key (HTTP ${res.status})` };
     }
-  } catch (err: any) {
-    return { ok: false, error: err?.message || "Could not reach TMDB to verify key" };
+  } catch {
+    return { ok: false, code: "NETWORK_ERROR", error: "Could not reach TMDB to verify key" };
   }
 }
 
 export async function verifyMdblistApiKey(
   apiKey: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; code?: "INVALID_KEY" | "NETWORK_ERROR" | "HTTP_ERROR" }> {
   const key = apiKey.trim();
   if (!key) return { ok: true };
   try {
@@ -144,10 +150,11 @@ export async function verifyMdblistApiKey(
     }
     return {
       ok: false,
+      code: res.status === 401 || res.status === 403 || parsed?.error ? "INVALID_KEY" : "HTTP_ERROR",
       error: parsed?.error || `Invalid MDBList API key (HTTP ${res.status})`,
     };
-  } catch (err: any) {
-    return { ok: false, error: err?.message || "Could not reach MDBList to verify key" };
+  } catch {
+    return { ok: false, code: "NETWORK_ERROR", error: "Could not reach MDBList to verify key" };
   }
 }
 
@@ -209,6 +216,7 @@ export function filterShownRatings(
   if (enriched?.trakt) out.push({ label: "Trakt", value: enriched.trakt });
   if (enriched?.tmdb) out.push({ label: "TMDB", value: enriched.tmdb });
   if (enriched?.mal) out.push({ label: "MAL", value: enriched.mal });
+  if ((enriched as any)?.anilist) out.push({ label: "AniList", value: (enriched as any).anilist });
   return out;
 }
 
@@ -222,8 +230,11 @@ export async function fetchEnrichedMetadata(opts: {
   isAnime?: boolean;
 }): Promise<EnrichedMetadata> {
   const effectiveTmdbKey = opts.tmdbApiKey?.trim() || buildDefaultTmdbKey;
-  const key = `${opts.imdbId}:${opts.language || "en-US"}:${effectiveTmdbKey}:${!!opts.mdblistApiKey}`;
-  return metaCache.getOrFetch(key, async () => {
+  const effectiveMdblistKey = opts.mdblistApiKey?.trim() || "";
+  const key = `${opts.imdbId}:${opts.language || "en-US"}:${effectiveTmdbKey}:${effectiveMdblistKey}`;
+  return metaCache.getOrFetch(
+    key,
+    async () => {
     const result: EnrichedMetadata = {
       ratings: {},
       cast: [],
@@ -234,12 +245,12 @@ export async function fetchEnrichedMetadata(opts: {
     const tasks: Promise<void>[] = [];
 
     // 1. MDBList (Letterboxd, IMDb, Trakt, RT, TMDB)
-    if (opts.mdblistApiKey && opts.imdbId.startsWith("tt")) {
+    if (effectiveMdblistKey && opts.imdbId.startsWith("tt")) {
       tasks.push(
         (async () => {
           try {
             const mediaType = opts.type === "series" ? "show" : "movie";
-            const url = `https://api.mdblist.com/imdb/${mediaType}/${encodeURIComponent(opts.imdbId)}?apikey=${encodeURIComponent(opts.mdblistApiKey!)}`;
+            const url = `https://api.mdblist.com/imdb/${mediaType}/${encodeURIComponent(opts.imdbId)}?apikey=${encodeURIComponent(effectiveMdblistKey)}`;
             const data = await fetchJson<any>(url, { timeoutMs: 4500 });
             Object.assign(result.ratings, parseMdblistRatings(data));
           } catch {
@@ -309,7 +320,16 @@ export async function fetchEnrichedMetadata(opts: {
 
     await Promise.all(tasks);
     return result;
-  });
+  },
+  undefined,
+  (m) =>
+    Boolean(
+      m.localizedTitle ||
+        m.localizedOverview ||
+        m.cast.length > 0 ||
+        Object.keys(m.ratings).length > 0
+    )
+  );
 }
 
 export async function fetchAnimeScheduleToday(): Promise<MetaPreview[]> {

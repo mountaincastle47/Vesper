@@ -8,7 +8,7 @@ object AddonsLogic {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return ""
         val withScheme = when {
-            trimmed.startsWith("stremio://", ignoreCase = true) -> "https://" + trimmed.removePrefix("stremio://")
+            trimmed.startsWith("stremio://", ignoreCase = true) -> "https://" + trimmed.substring("stremio://".length)
             trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true) -> trimmed
             else -> "https://$trimmed"
         }

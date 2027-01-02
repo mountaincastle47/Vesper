@@ -139,13 +139,12 @@ object Settings {
     fun setAutoSwitchOnBuffer(c: Context, value: Boolean) = prefs(c).edit().putBoolean("autoSwitchOnBuffer", value).apply()
 
     fun titleSubLang(c: Context, metaId: String): String? =
-        prefs(c).getString(profileKey(c, "titleSubLang_$metaId"), null)?.ifBlank { null }
+        titleChoice(c, metaId)?.subtitles?.ifBlank { null }
+            ?: prefs(c).getString(profileKey(c, "titleSubLang_$metaId"), null)?.ifBlank { null }
 
     fun setTitleSubLang(c: Context, metaId: String, langCode: String?) {
-        val k = profileKey(c, "titleSubLang_$metaId")
-        val ed = prefs(c).edit()
-        if (langCode.isNullOrBlank()) ed.remove(k) else ed.putString(k, langCode)
-        ed.apply()
+        pickedInPlayer(c, metaId, subtitles = langCode.orEmpty())
+        prefs(c).edit().remove(profileKey(c, "titleSubLang_$metaId")).apply()
     }
 
     fun autoOutroWindowMs(durationMs: Long): Long =
@@ -196,7 +195,9 @@ object Settings {
             "hiddenRows", "startTab", "showMovies", "showShows", "showLive", "showLibrary",
             "tabOrder", "featuredHome", "heroEnabled", "recentSubLangs", "recentAudioLangs",
         ).forEach { remove("$it@$profileId") }
-        prefs.all.keys.filter { (it.startsWith("title:") || it.startsWith("showTab:")) && it.endsWith("@$profileId") }.forEach(::remove)
+        prefs.all.keys.filter {
+            (it.startsWith("title:") || it.startsWith("titleSubLang_") || it.startsWith("showTab:")) && it.endsWith("@$profileId")
+        }.forEach(::remove)
     }.apply()
 
     /**
@@ -237,7 +238,7 @@ object Settings {
     }
     /** Settings › UI Scale, for this device: 1.0 (100%) is the default size. */
     fun uiScale(c: Context) = uiScalePercent(c) / 100f
-    /** Settings › Video player: null plays in Alder, else the package of the video app each source goes to. */
+    /** Settings › Video player: null plays in Vesper, else the package of the video app each source goes to. */
     fun externalPlayer(c: Context) = prefs(c).getString("videoPlayer", "").orEmpty().ifEmpty { null }
     fun clearDialogue(c: Context) = prefs(c).getBoolean("clearDialogue", false)
     fun setClearDialogue(c: Context, on: Boolean) = prefs(c).edit().putBoolean("clearDialogue", on).apply()

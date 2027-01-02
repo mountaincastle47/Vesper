@@ -247,7 +247,9 @@ internal fun PlayerActivity.checkSegments() {
         return
     }
     val nowElapsed = android.os.SystemClock.elapsedRealtime()
-    if (now == null || shown) {
+    val anyOverlay = options.visibility == View.VISIBLE || stallPanel.visibility == View.VISIBLE ||
+        upNextPanel.visibility == View.VISIBLE || stillPanel.visibility == View.VISIBLE
+    if (now == null || shown || anyOverlay) {
         skip.visibility = View.GONE
         skipLastTickMs = 0L
     } else if (skip.tag !== now || skip.visibility != View.VISIBLE) {
@@ -780,7 +782,10 @@ internal fun PlayerActivity.showControls(focus: View? = playPause) {
     main.removeCallbacks(hideTask)
     if (!shown) {
         shown = true
-        view.subtitleView?.setBottomPaddingFraction(0.28f) // keep captions above the seek bar and buttons
+        val userPad = Settings.subtitlePosition(this) / 100f
+        val liftedPad = maxOf(userPad, 0.28f)
+        view.subtitleView?.setBottomPaddingFraction(liftedPad) // keep captions above the seek bar and buttons
+        if (isExternalSubViewInit()) externalSubView.setBottomPaddingFraction(liftedPad)
         controls.visibility = View.VISIBLE
         controls.enter(FOCUS_MS).alpha(1f).start()
         updateProgress()
@@ -799,7 +804,9 @@ internal fun PlayerActivity.hideControls(force: Boolean = false) {
     controls.exit(ENTER_MS).alpha(0f).withEndAction {
         if (!shown) {
             controls.visibility = View.GONE
-            view.subtitleView?.setBottomPaddingFraction(0.08f)
+            val userPad = Settings.subtitlePosition(this) / 100f
+            view.subtitleView?.setBottomPaddingFraction(userPad)
+            if (isExternalSubViewInit()) externalSubView.setBottomPaddingFraction(userPad)
         }
     }.start()
 }
@@ -842,7 +849,7 @@ internal fun PlayerActivity.updateProgress() {
         optionsLeft.text = if (live || duration <= 0) "" else "\u2212${clock((duration - position).coerceAtLeast(0))}"
     }
     val remaining = (duration - position).coerceAtLeast(0)
-    val end = if (duration > 0) SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(System.currentTimeMillis() + (remaining / player.playbackParameters.speed).toLong())) else null
+    val end = if (duration > 0) android.text.format.DateFormat.getTimeFormat(this).format(Date(System.currentTimeMillis() + (remaining / player.playbackParameters.speed).toLong())) else null
     if (started) {
         pauseFacts.text = playerPauseFacts(subtitle.text.toString(), end, isTrailer, live, getString(R.string.player_ends_at))
         pauseFacts.visibility = if (pauseFacts.text.isEmpty()) View.GONE else View.VISIBLE
@@ -874,6 +881,12 @@ internal fun PlayerActivity.canSeek(): Boolean {
 }
 
 internal fun PlayerActivity.changeStream() {
+    if (options.visibility == View.VISIBLE) {
+        options.visibility = View.GONE
+        options.removeAllViews()
+    }
+    liveAutoSyncer.clear()
+    speechVadProcessor.enabled = false
     playAfterSources = player.playWhenReady
     player.pause()
     startActivityForResult(Intent(this, StreamsActivity::class.java).putExtras(intent).apply {
@@ -886,7 +899,7 @@ internal fun PlayerActivity.changeStream() {
 internal fun PlayerActivity.sourcesClosed(resultCode: Int, data: Intent?) {
     val picked = data?.getStringExtra("sources")?.takeIf { resultCode == RESULT_OK }
     if (picked == null) {
-        // The list is see-through (Alder.Over), so this screen was only paused and its picture is still there.
+        // The list is see-through (Vesper.Over), so this screen was only paused and its picture is still there.
         if (playAfterSources) player.play()
         return
     }

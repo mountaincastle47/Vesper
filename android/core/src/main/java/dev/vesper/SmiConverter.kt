@@ -94,10 +94,14 @@ object SmiConverter {
             .replace("&apos;", "'", ignoreCase = true)
             .replace("&#39;", "'")
         out = hexEntityRegex.replace(out) { m ->
-            m.groupValues[1].toIntOrNull(16)?.let { String(Character.toChars(it)) } ?: m.value
+            m.groupValues[1].toIntOrNull(16)
+                ?.takeIf { Character.isValidCodePoint(it) }
+                ?.let { String(Character.toChars(it)) } ?: m.value
         }
         out = numericEntityRegex.replace(out) { m ->
-            m.groupValues[1].toIntOrNull()?.let { String(Character.toChars(it)) } ?: m.value
+            m.groupValues[1].toIntOrNull()
+                ?.takeIf { Character.isValidCodePoint(it) }
+                ?.let { String(Character.toChars(it)) } ?: m.value
         }
         return out
     }

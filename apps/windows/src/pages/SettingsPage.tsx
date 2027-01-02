@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { FolderOpen, Trash2 } from "lucide-react";
+import { ConfirmModal } from "@vesper/ui/components/ConfirmModal";
 import { LanguageDropdown } from "../components/LanguageDropdown";
 import { MetadataLanguageDropdown } from "../components/MetadataLanguageDropdown";
+import { useI18n, type AppLang } from "../services/i18n";
 import { verifyMdblistApiKey, verifyRpdbApiKey, verifyTmdbApiKey } from "../services/metadata";
 import { desktopApi, mpvApi, type DesktopBehaviorSettings, type MpvStatus } from "../services/mpv";
 import { deleteProfile, normalizeUiScale, UI_SCALE_OPTIONS } from "../services/profiles";
@@ -33,6 +35,8 @@ export const SettingsPage: React.FC<Props> = ({
   onUpdateProfile,
   onProfileDeleted,
 }) => {
+  const { t, lang, setLang } = useI18n();
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [tab, setTab] = useState<"playback" | "video" | "appearance" | "desktop">("playback");
   const [desktop, setDesktop] = useState<DesktopBehaviorSettings>({
     closeOnExit: true,
@@ -90,7 +94,7 @@ export const SettingsPage: React.FC<Props> = ({
 
   return (
     <div className="page-pad">
-      <h1 className="page-heading">Settings</h1>
+      <h1 className="page-heading">{t("settings.title")}</h1>
 
       <div
         className="settings-tabs"
@@ -123,7 +127,7 @@ export const SettingsPage: React.FC<Props> = ({
           className={`tab-btn ${tab === "playback" ? "active" : ""}`}
           onClick={() => setTab("playback")}
         >
-          Playback &amp; Streams
+          {t("ws.tab_playback")}
         </button>
         <button
           type="button"
@@ -132,7 +136,7 @@ export const SettingsPage: React.FC<Props> = ({
           className={`tab-btn ${tab === "video" ? "active" : ""}`}
           onClick={() => setTab("video")}
         >
-          Video &amp; RTX VSR
+          {t("ws.tab_video")}
         </button>
         <button
           type="button"
@@ -141,7 +145,7 @@ export const SettingsPage: React.FC<Props> = ({
           className={`tab-btn ${tab === "appearance" ? "active" : ""}`}
           onClick={() => setTab("appearance")}
         >
-          Appearance &amp; Metadata
+          {t("ws.tab_appearance")}
         </button>
         <button
           type="button"
@@ -150,7 +154,7 @@ export const SettingsPage: React.FC<Props> = ({
           className={`tab-btn ${tab === "desktop" ? "active" : ""}`}
           onClick={() => setTab("desktop")}
         >
-          Desktop &amp; System
+          {t("ws.tab_desktop")}
         </button>
       </div>
 
@@ -158,9 +162,9 @@ export const SettingsPage: React.FC<Props> = ({
         <div className="settings-section">
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Stream Preference</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.stream_pref")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Vesper ranks sources using plain words (no release jargon needed)
+                {t("ws.stream_pref_desc")}
               </div>
             </div>
             <select
@@ -168,17 +172,17 @@ export const SettingsPage: React.FC<Props> = ({
               value={s.streamPreference}
               onChange={(e) => onUpdateSettings({ streamPreference: e.target.value as StreamPreference })}
             >
-              <option value="best_picture">Best picture</option>
-              <option value="balanced">Balanced</option>
-              <option value="fast_start">Fast start</option>
+              <option value="best_picture">{t("ws.best_picture")}</option>
+              <option value="balanced">{t("ws.balanced")}</option>
+              <option value="fast_start">{t("ws.fast_start")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Stream Picking Order</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.stream_order")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Always prioritizes accurate title/episode &amp; cached debrid first, then sorts by your chosen order
+                {t("ws.stream_order_desc")}
               </div>
             </div>
             <select
@@ -186,18 +190,18 @@ export const SettingsPage: React.FC<Props> = ({
               value={s.streamSortOrder ?? "quality_size"}
               onChange={(e) => onUpdateSettings({ streamSortOrder: e.target.value as StreamSortOrder })}
             >
-              <option value="quality_size">Cached → Highest Quality → Largest Size</option>
-              <option value="size_quality">Cached → Largest Size → Highest Quality</option>
-              <option value="quality_smallest">Cached → Highest Quality → Smallest Size</option>
-              <option value="addon_order">Cached → Add-on Order</option>
+              <option value="quality_size">{t("ws.order_qs")}</option>
+              <option value="size_quality">{t("ws.order_sq")}</option>
+              <option value="quality_smallest">{t("ws.order_qsmall")}</option>
+              <option value="addon_order">{t("ws.order_addon")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Press Play, It Plays (Auto-Play &amp; Failover)</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.autoplay")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Starts best match immediately and fails over to the next stream at the same second if one stalls
+                {t("ws.autoplay_desc")}
               </div>
             </div>
             <input
@@ -209,9 +213,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Auto-Switch Stream on Heavy Buffering</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.auto_switch_buf")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Automatically switch to the next stream after 3 rebuffers within 45 seconds
+                {t("ws.auto_switch_buf_desc")}
               </div>
             </div>
             <input
@@ -223,9 +227,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Disable P2P / Torrent Streaming</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.disable_p2p")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Only show and play direct HTTP / Debrid streams (never connects to torrent peers)
+                {t("ws.disable_p2p_desc")}
               </div>
             </div>
             <input
@@ -237,9 +241,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Dialogue Boost</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.dialogue_boost")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Lifts center speech (+4.5 dB) and tames explosions (-6 dB LFE)
+                {t("ws.dialogue_boost_desc")}
               </div>
             </div>
             <input
@@ -254,9 +258,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Hi-Fi Audio Preset</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.audio_preset")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Context-aware audio tuning from Stremio-Kai
+                {t("ws.audio_preset_desc")}
               </div>
             </div>
             <select
@@ -268,17 +272,17 @@ export const SettingsPage: React.FC<Props> = ({
                 mpvApi.setAudioPreset(v);
               }}
             >
-              <option value="default">Standard</option>
-              <option value="cinema">Cinema</option>
-              <option value="night">Night Mode</option>
+              <option value="default">{t("ws.preset_standard")}</option>
+              <option value="cinema">{t("ws.preset_cinema")}</option>
+              <option value="night">{t("ws.preset_night")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Preferred Audio Languages</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.audio_langs")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Select one or more audio languages in priority order
+                {t("ws.audio_langs_desc")}
               </div>
             </div>
             <LanguageDropdown
@@ -298,9 +302,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Audio Dubbing Preference</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.audio_dub")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Automatically pick original language (Korean, French, Spanish, Japanese, etc.) or your preferred dub
+                {t("ws.audio_dub_desc")}
               </div>
             </div>
             <select
@@ -317,17 +321,17 @@ export const SettingsPage: React.FC<Props> = ({
                 );
               }}
             >
-              <option value="original">Original audio first (automatic)</option>
-              <option value="dub">Preferred / dubbed language first</option>
-              <option value="none">No preference (file default)</option>
+              <option value="original">{t("ws.dub_original")}</option>
+              <option value="dub">{t("ws.dub_preferred")}</option>
+              <option value="none">{t("ws.dub_none")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Preferred Subtitle Languages</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.sub_langs")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Select one or more subtitle languages in priority order
+                {t("ws.sub_langs_desc")}
               </div>
             </div>
             <LanguageDropdown
@@ -347,9 +351,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Rejected Subtitle Keywords</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.reject_subs")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Skip unwanted subtitle tracks matching these words
+                {t("ws.reject_subs_desc")}
               </div>
             </div>
             <input
@@ -364,9 +368,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row" style={{ gap: 16, flexWrap: "wrap" }}>
             <div style={{ minWidth: 240 }}>
-              <div style={{ fontWeight: 600 }}>Subtitle Vertical Position</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.sub_pos")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                0% = Top of screen, 100% = Bottom edge · Shift+Up/Down while watching
+                {t("ws.sub_pos_desc")}
               </div>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
@@ -385,13 +389,13 @@ export const SettingsPage: React.FC<Props> = ({
               />
               <span style={{ fontSize: 13, minWidth: 40, textAlign: "right" }}>{s.subPos ?? 92}%</span>
               {[
-                { label: "Top", val: 8 },
-                { label: "Raised", val: 85 },
-                { label: "Default", val: 92 },
-                { label: "Bottom", val: 100 },
+                { label: t("ws.pos_top"), val: 8 },
+                { label: t("ws.pos_raised"), val: 85 },
+                { label: t("ws.pos_default"), val: 92 },
+                { label: t("ws.pos_bottom"), val: 100 },
               ].map((p) => (
                 <button
-                  key={p.label}
+                  key={p.val}
                   className={`tab-btn ${(s.subPos ?? 92) === p.val ? "active" : ""}`}
                   style={{ padding: "4px 10px", fontSize: 12 }}
                   onClick={() => {
@@ -407,9 +411,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Auto-Skip Intros When Binge-Watching</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.skip_binge")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Netflix-style: automatically skip intros when advancing to the next episode
+                {t("ws.skip_binge_desc")}
               </div>
             </div>
             <input
@@ -421,9 +425,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Always Auto-Skip Intros</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.skip_intro")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Automatically skip intros even on the first episode you start
+                {t("ws.skip_intro_desc")}
               </div>
             </div>
             <input
@@ -447,9 +451,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Auto-Skip Source</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.skip_source")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Choose verified IntroDB/chapters only, or also use automatic intro detection
+                {t("ws.skip_source_desc")}
               </div>
             </div>
             <select
@@ -469,16 +473,16 @@ export const SettingsPage: React.FC<Props> = ({
                 ]);
               }}
             >
-              <option value="verified_only">Verified Intros Only (IntroDB &amp; Chapters)</option>
-              <option value="verified_and_auto">Verified + Automatic Detection</option>
+              <option value="verified_only">{t("ws.skip_verified")}</option>
+              <option value="verified_and_auto">{t("ws.skip_verified_auto")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Auto-Skip Outros When Binge-Watching</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.outro_binge")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Netflix-style: automatically jump to the next episode when credits start during a binge
+                {t("ws.outro_binge_desc")}
               </div>
             </div>
             <input
@@ -490,9 +494,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Always Auto-Skip Outros</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.outro_always")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Automatically advance to the next episode on credits even on the first episode
+                {t("ws.outro_always_desc")}
               </div>
             </div>
             <input
@@ -504,9 +508,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Auto-Skip Outro Source</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.outro_source")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Choose verified IntroDB/chapters only, or also use automatic end-credits detection
+                {t("ws.outro_source_desc")}
               </div>
             </div>
             <select
@@ -514,16 +518,16 @@ export const SettingsPage: React.FC<Props> = ({
               value={s.autoSkipOutroMode ?? "verified_only"}
               onChange={(e) => onUpdateSettings({ autoSkipOutroMode: e.target.value as AutoSkipMode })}
             >
-              <option value="verified_only">Verified Outros Only (IntroDB &amp; Chapters)</option>
-              <option value="verified_and_auto">Verified + Automatic Detection</option>
+              <option value="verified_only">{t("ws.outro_verified")}</option>
+              <option value="verified_and_auto">{t("ws.skip_verified_auto")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Show Skip Intro / Outro Notifications</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.skip_notifs")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Display Stremio-Kai skip prompts during playback (Tab still works manually)
+                {t("ws.skip_notifs_desc")}
               </div>
             </div>
             <input
@@ -551,9 +555,9 @@ export const SettingsPage: React.FC<Props> = ({
         <div className="settings-section">
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>NVIDIA RTX Video Super Resolution (VSR)</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.rtx_vsr")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Native D3D11 scaling-mode=nvidia with Dolby Vision guard &amp; self-healing recovery (Shift+R)
+                {t("ws.rtx_vsr_desc")}
               </div>
             </div>
             <input
@@ -572,9 +576,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Anime4K Real-Time Upscaling</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.anime4k")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                GLSL CNN upscaling shaders for animated content
+                {t("ws.anime4k_desc")}
               </div>
             </div>
             <select
@@ -586,17 +590,17 @@ export const SettingsPage: React.FC<Props> = ({
                 mpvApi.setAnime4K(v);
               }}
             >
-              <option value="off">Off</option>
-              <option value="fast">Fast</option>
-              <option value="hq">High Quality (HQ)</option>
+              <option value="off">{t("ws.off")}</option>
+              <option value="fast">{t("ws.fast")}</option>
+              <option value="hq">{t("ws.hq")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>SVP Motion Interpolation (48/60fps)</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.svp")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Requires VapourSynth + SVPflow installed on Windows
+                {t("ws.svp_desc")}
               </div>
             </div>
             <input
@@ -611,9 +615,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Visual Color Profile</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.visual_profile")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Kai (cinematic), Vivid (high contrast), or Original (neutral)
+                {t("ws.visual_profile_desc")}
               </div>
             </div>
             <select
@@ -637,14 +641,14 @@ export const SettingsPage: React.FC<Props> = ({
         <div className="settings-section">
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>UI Scale</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.ui_scale")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Change the size of text, apps, and other items
+                {t("ws.ui_scale_desc")}
               </div>
             </div>
             <select
               className="select-field"
-              aria-label="UI Scale"
+              aria-label={t("ws.ui_scale")}
               value={String(normalizeUiScale(s.uiScale))}
               onChange={(e) => {
                 const next = normalizeUiScale(Number(e.target.value));
@@ -654,7 +658,7 @@ export const SettingsPage: React.FC<Props> = ({
             >
               {UI_SCALE_OPTIONS.map((pct) => (
                 <option key={pct} value={String(pct)}>
-                  {pct === 100 ? "100% (Recommended)" : `${pct}%`}
+                  {pct === 100 ? t("ws.recommended") : `${pct}%`}
                 </option>
               ))}
             </select>
@@ -662,9 +666,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>OLED Pure Black Mode</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.oled")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                True #000000 background for OLED displays
+                {t("ws.oled_desc")}
               </div>
             </div>
             <input
@@ -676,9 +680,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Auto-Hide Navigation Rail</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.autohide_nav")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Distraction-free browsing; slides out when hovering the left edge
+                {t("ws.autohide_nav_desc")}
               </div>
             </div>
             <input
@@ -690,9 +694,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Ratings Display</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.ratings_display")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Choose IMDb, Letterboxd, or all multi-source scores
+                {t("ws.ratings_display_desc")}
               </div>
             </div>
             <select
@@ -700,19 +704,36 @@ export const SettingsPage: React.FC<Props> = ({
               value={s.ratingsDisplay}
               onChange={(e) => onUpdateSettings({ ratingsDisplay: e.target.value as RatingsDisplay })}
             >
-              <option value="both">IMDb + Letterboxd</option>
-              <option value="imdb">IMDb only</option>
-              <option value="letterboxd">Letterboxd only</option>
-              <option value="all">All (IMDb, Letterboxd, RT, Trakt, MAL)</option>
-              <option value="off">Off (Hide all ratings)</option>
+              <option value="both">{t("ws.ratings_both")}</option>
+              <option value="imdb">{t("ws.ratings_imdb")}</option>
+              <option value="letterboxd">{t("ws.ratings_lb")}</option>
+              <option value="all">{t("ws.ratings_all")}</option>
+              <option value="off">{t("ws.ratings_off")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Metadata Language</div>
+              <div style={{ fontWeight: 600 }}>{t("settings.app_language")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Language used for TMDB titles, overviews, and cast metadata
+                {t("settings.app_language_desc")}
+              </div>
+            </div>
+            <select
+              className="select-field"
+              value={lang}
+              onChange={(e) => setLang(e.target.value as AppLang)}
+            >
+              <option value="en">English</option>
+              <option value="ko">한국어 (Korean)</option>
+            </select>
+          </div>
+
+          <div className="setting-row">
+            <div>
+              <div style={{ fontWeight: 600 }}>{t("ws.meta_lang")}</div>
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                {t("ws.meta_lang_desc")}
               </div>
             </div>
             <MetadataLanguageDropdown
@@ -723,9 +744,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Poster Ratings Bar (RPDB)</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.poster_ratings")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Show IMDb, Metacritic, and Rotten Tomatoes badges on every poster
+                {t("ws.poster_ratings_desc")}
               </div>
             </div>
             <input
@@ -738,9 +759,9 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>RPDB API Key (Optional)</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.rpdb_key")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Leave blank for free built-in rating posters, or enter your own RPDB key
+                {t("ws.rpdb_key_desc")}
               </div>
               {rpdbMsg && (
                 <div style={{ fontSize: 12, color: rpdbMsg.ok ? "#4ade80" : "#f87171", marginTop: 4 }}>
@@ -756,7 +777,7 @@ export const SettingsPage: React.FC<Props> = ({
                   setRpdbDraft(e.target.value);
                   setRpdbMsg(null);
                 }}
-                placeholder="Optional RPDB key (free tier built-in)"
+                placeholder={t("ws.rpdb_placeholder")}
               />
               <button
                 className="btn-secondary"
@@ -765,7 +786,7 @@ export const SettingsPage: React.FC<Props> = ({
                   const trimmed = rpdbDraft.trim();
                   if (!trimmed) {
                     onUpdateSettings({ rpdbApiKey: "" });
-                    setRpdbMsg({ ok: true, text: "Using free built-in RPDB ratings" });
+                    setRpdbMsg({ ok: true, text: t("ws.cleared") });
                     return;
                   }
                   setVerifyingRpdb(true);
@@ -773,22 +794,22 @@ export const SettingsPage: React.FC<Props> = ({
                   setVerifyingRpdb(false);
                   if (res.ok) {
                     onUpdateSettings({ rpdbApiKey: trimmed });
-                    setRpdbMsg({ ok: true, text: "✓ Verified & Saved" });
+                    setRpdbMsg({ ok: true, text: t("ws.verified_saved") });
                   } else {
                     setRpdbMsg({ ok: false, text: res.error || "Invalid RPDB API key" });
                   }
                 }}
               >
-                {verifyingRpdb ? "Verifying…" : "Verify & Save"}
+                {verifyingRpdb ? t("ws.verifying") : t("ws.verify_save")}
               </button>
             </div>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>Hero Banner Source</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.hero_source")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Choose what headlines the Home screen carousel
+                {t("ws.hero_source_desc")}
               </div>
             </div>
             <select
@@ -800,17 +821,17 @@ export const SettingsPage: React.FC<Props> = ({
                 })
               }
             >
-              <option value="cinemeta">Featured Catalogs</option>
-              <option value="anime_schedule">Anime Daily Schedule</option>
-              <option value="off">Off (Disable Hero Banner)</option>
+              <option value="cinemeta">{t("ws.hero_catalogs")}</option>
+              <option value="anime_schedule">{t("ws.hero_anime")}</option>
+              <option value="off">{t("ws.hero_off")}</option>
             </select>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>TMDB API Key</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.tmdb_key")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                For cast photos, studios, networks, and localized metadata
+                {t("ws.tmdb_key_desc")}
               </div>
               {tmdbMsg && (
                 <div style={{ fontSize: 12, color: tmdbMsg.ok ? "#4ade80" : "#f87171", marginTop: 4 }}>
@@ -826,7 +847,7 @@ export const SettingsPage: React.FC<Props> = ({
                   setTmdbDraft(e.target.value);
                   setTmdbMsg(null);
                 }}
-                placeholder="TMDB v3 key"
+                placeholder={t("ws.tmdb_placeholder")}
               />
               <button
                 className="btn-secondary"
@@ -835,7 +856,7 @@ export const SettingsPage: React.FC<Props> = ({
                   const trimmed = tmdbDraft.trim();
                   if (!trimmed) {
                     onUpdateSettings({ tmdbApiKey: "" });
-                    setTmdbMsg({ ok: true, text: "Cleared" });
+                    setTmdbMsg({ ok: true, text: t("ws.cleared") });
                     return;
                   }
                   setVerifyingTmdb(true);
@@ -843,22 +864,22 @@ export const SettingsPage: React.FC<Props> = ({
                   setVerifyingTmdb(false);
                   if (res.ok) {
                     onUpdateSettings({ tmdbApiKey: trimmed });
-                    setTmdbMsg({ ok: true, text: "✓ Verified & Saved" });
+                    setTmdbMsg({ ok: true, text: t("ws.verified_saved") });
                   } else {
                     setTmdbMsg({ ok: false, text: res.error || "Invalid TMDB API key" });
                   }
                 }}
               >
-                {verifyingTmdb ? "Verifying…" : "Verify & Save"}
+                {verifyingTmdb ? t("ws.verifying") : t("ws.verify_save")}
               </button>
             </div>
           </div>
 
           <div className="setting-row">
             <div>
-              <div style={{ fontWeight: 600 }}>MDBList API Key</div>
+              <div style={{ fontWeight: 600 }}>{t("ws.mdblist_key")}</div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                For Letterboxd, Trakt, and Rotten Tomatoes scores
+                {t("ws.mdblist_key_desc")}
               </div>
               {mdblistMsg && (
                 <div style={{ fontSize: 12, color: mdblistMsg.ok ? "#4ade80" : "#f87171", marginTop: 4 }}>
@@ -874,7 +895,7 @@ export const SettingsPage: React.FC<Props> = ({
                   setMdblistDraft(e.target.value);
                   setMdblistMsg(null);
                 }}
-                placeholder="MDBList key"
+                placeholder={t("ws.mdblist_placeholder")}
               />
               <button
                 className="btn-secondary"
@@ -883,7 +904,7 @@ export const SettingsPage: React.FC<Props> = ({
                   const trimmed = mdblistDraft.trim();
                   if (!trimmed) {
                     onUpdateSettings({ mdblistApiKey: "" });
-                    setMdblistMsg({ ok: true, text: "Cleared" });
+                    setMdblistMsg({ ok: true, text: t("ws.cleared") });
                     return;
                   }
                   setVerifyingMdblist(true);
@@ -891,13 +912,13 @@ export const SettingsPage: React.FC<Props> = ({
                   setVerifyingMdblist(false);
                   if (res.ok) {
                     onUpdateSettings({ mdblistApiKey: trimmed });
-                    setMdblistMsg({ ok: true, text: "✓ Verified & Saved" });
+                    setMdblistMsg({ ok: true, text: t("ws.verified_saved") });
                   } else {
                     setMdblistMsg({ ok: false, text: res.error || "Invalid MDBList API key" });
                   }
                 }}
               >
-                {verifyingMdblist ? "Verifying…" : "Verify & Save"}
+                {verifyingMdblist ? t("ws.verifying") : t("ws.verify_save")}
               </button>
             </div>
           </div>
@@ -909,9 +930,9 @@ export const SettingsPage: React.FC<Props> = ({
           <div className="settings-section">
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>Discord Rich Presence</div>
+                <div style={{ fontWeight: 600 }}>{t("ws.discord")}</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                  Show what you&apos;re watching in real-time on Discord
+                  {t("ws.discord_desc")}
                 </div>
               </div>
               <input
@@ -923,9 +944,9 @@ export const SettingsPage: React.FC<Props> = ({
 
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>Close on Exit</div>
+                <div style={{ fontWeight: 600 }}>{t("ws.close_exit")}</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                  When off, closing the window minimizes Vesper to the system tray
+                  {t("ws.close_exit_desc")}
                 </div>
               </div>
               <input
@@ -937,9 +958,9 @@ export const SettingsPage: React.FC<Props> = ({
 
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>Pause on Minimize</div>
+                <div style={{ fontWeight: 600 }}>{t("ws.pause_min")}</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                  Automatically pause playback when minimized
+                  {t("ws.pause_min_desc")}
                 </div>
               </div>
               <input
@@ -951,9 +972,9 @@ export const SettingsPage: React.FC<Props> = ({
 
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>Pause on Lost Focus</div>
+                <div style={{ fontWeight: 600 }}>{t("ws.pause_blur")}</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                  Automatically pause playback when another window is focused
+                  {t("ws.pause_blur_desc")}
                 </div>
               </div>
               <input
@@ -965,9 +986,9 @@ export const SettingsPage: React.FC<Props> = ({
 
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>Start in Fullscreen</div>
+                <div style={{ fontWeight: 600 }}>{t("ws.start_fs")}</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                  Launch Vesper Directly in fullscreen mode
+                  {t("ws.start_fs_desc")}
                 </div>
               </div>
               <input
@@ -980,7 +1001,7 @@ export const SettingsPage: React.FC<Props> = ({
             <div className="setting-row">
               <div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
-                  <span>P2P Torrent Engine</span>
+                  <span>{t("ws.p2p_engine")}</span>
                   <span
                     title="Built-in Rust librqbit P2P engine (Beta). Windows Firewall may prompt on first torrent playback. External Stremio Service (127.0.0.1:11470) and Debrid addons work seamlessly alongside it."
                     style={{
@@ -1019,7 +1040,7 @@ export const SettingsPage: React.FC<Props> = ({
 
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>libmpv &amp; portable_config Diagnostics</div>
+                <div style={{ fontWeight: 600 }}>{t("ws.diagnostics")}</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
                   {mpvStat?.loaded
                     ? `${mpvStat.version || "libmpv loaded"} · ${mpvStat.portable_config}`
@@ -1027,13 +1048,13 @@ export const SettingsPage: React.FC<Props> = ({
                 </div>
               </div>
               <button className="btn-secondary" onClick={() => desktopApi.openPortableConfig()}>
-                <FolderOpen size={15} /> Open portable_config
+                <FolderOpen size={15} /> {t("ws.open_config")}
               </button>
             </div>
 
             <div className="setting-row">
               <div>
-                <div style={{ fontWeight: 600 }}>Vesper Updates</div>
+                <div style={{ fontWeight: 600 }}>{t("ws.updates")}</div>
                 <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
                   Current: v{CURRENT_VERSION}
                   {updateResult
@@ -1059,7 +1080,7 @@ export const SettingsPage: React.FC<Props> = ({
                       }
                     }}
                   >
-                    Download Installer
+                    {t("ws.download_installer")}
                   </button>
                 )}
                 <button
@@ -1078,7 +1099,7 @@ export const SettingsPage: React.FC<Props> = ({
                     }
                   }}
                 >
-                  {checkingUpdate ? "Checking…" : "Check for Updates"}
+                  {checkingUpdate ? t("ws.checking") : t("ws.check_updates")}
                 </button>
               </div>
             </div>
@@ -1086,7 +1107,7 @@ export const SettingsPage: React.FC<Props> = ({
 
           <div className="settings-section" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 16 }}>
             <div>
-              <div style={{ fontWeight: 600, marginBottom: 6 }}>Profile Name</div>
+              <div style={{ fontWeight: 600, marginBottom: 6 }}>{t("ws.profile_name")}</div>
               <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                 <input
                   className="input-field"
@@ -1095,7 +1116,7 @@ export const SettingsPage: React.FC<Props> = ({
                     setNameDraft(e.target.value);
                     setNameSaved(false);
                   }}
-                  placeholder="Profile name"
+                  placeholder={t("ws.profile_name_placeholder")}
                 />
                 <button
                   className="btn-secondary"
@@ -1106,11 +1127,11 @@ export const SettingsPage: React.FC<Props> = ({
                     setNameSaved(true);
                   }}
                 >
-                  {nameSaved ? "✓ Saved" : "Rename"}
+                  {nameSaved ? t("ws.saved") : t("ws.rename")}
                 </button>
               </div>
               <div style={{ fontSize: 12.5, color: "var(--text-muted)", marginTop: 6 }}>
-                {profile.email || (profile.authKey ? "Signed in via Stremio" : "Guest profile")}
+                {profile.email || (profile.authKey ? t("ws.signed_in_stremio") : t("ws.guest_profile"))}
               </div>
             </div>
             <div style={{ display: "flex", gap: 10 }}>
@@ -1120,21 +1141,34 @@ export const SettingsPage: React.FC<Props> = ({
                   checked={profile.shareStreams}
                   onChange={(e) => onUpdateProfile({ ...profile, shareStreams: e.target.checked })}
                 />
-                Share addons with other profiles
+                {t("ws.share_addons")}
               </label>
               <button
                 className="btn-secondary"
                 style={{ color: "#f87171", borderColor: "rgba(248,113,113,0.35)" }}
-                onClick={() => {
-                  deleteProfile(profile.id);
-                  onProfileDeleted();
-                }}
+                onClick={() => setConfirmDeleteOpen(true)}
               >
-                <Trash2 size={15} /> Remove Profile
+                <Trash2 size={15} /> {t("ws.remove_profile")}
               </button>
             </div>
           </div>
         </>
+      )}
+
+      {confirmDeleteOpen && (
+        <ConfirmModal
+          title={t("settings.delete_profile_title")}
+          message={t("settings.delete_profile_msg", { name: profile.name })}
+          confirmLabel={t("common.delete")}
+          cancelLabel={t("common.cancel")}
+          danger
+          onConfirm={() => {
+            setConfirmDeleteOpen(false);
+            deleteProfile(profile.id);
+            onProfileDeleted();
+          }}
+          onCancel={() => setConfirmDeleteOpen(false)}
+        />
       )}
     </div>
   );

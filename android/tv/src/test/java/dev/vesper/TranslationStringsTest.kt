@@ -10,7 +10,7 @@ import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 
 /**
- * Every language Alder ships has every word the English has, with the same placeholders; every word is used; and no
+ * Every language Vesper ships has every word the English has, with the same placeholders; every word is used; and no
  * screen puts English on the TV without going through resources.
  */
 class TranslationStringsTest {

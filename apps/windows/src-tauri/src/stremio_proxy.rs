@@ -37,6 +37,16 @@ pub struct StreamingServerStatus {
     pub base_url: String,
 }
 
+fn sanitize_reqwest_error(err: &reqwest::Error) -> String {
+    let mut msg = err.to_string();
+    if let Some(q) = msg.find('?') {
+        // Strip query strings (which may include TMDB/MDBList/RPDB/Debrid API keys)
+        let end = msg[q..].find(|c: char| c.is_whitespace() || c == ')' || c == '\'' || c == '"').map(|i| q + i).unwrap_or(msg.len());
+        msg.replace_range(q..end, "?<redacted>");
+    }
+    msg
+}
+
 #[tauri::command]
 pub async fn http_fetch(req: HttpFetchRequest) -> Result<HttpFetchResponse, String> {
     let timeout = Duration::from_millis(req.timeout_ms.unwrap_or(10_000));
@@ -59,9 +69,9 @@ pub async fn http_fetch(req: HttpFetchRequest) -> Result<HttpFetchResponse, Stri
         builder = builder.body(body);
     }
 
-    let resp = builder.send().await.map_err(|e| e.to_string())?;
+    let resp = builder.send().await.map_err(|e| sanitize_reqwest_error(&e))?;
     let status = resp.status().as_u16();
-    let body = resp.text().await.map_err(|e| e.to_string())?;
+    let body = resp.text().await.map_err(|e| sanitize_reqwest_error(&e))?;
     Ok(HttpFetchResponse { status, body })
 }
 

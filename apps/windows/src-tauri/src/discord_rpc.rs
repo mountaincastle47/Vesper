@@ -1,36 +1,87 @@
 use discord_rich_presence::{activity, DiscordIpc, DiscordIpcClient};
-use std::sync::Mutex;
+use std::sync::mpsc::{self, Sender};
 
 const DEFAULT_DISCORD_APP_ID: &str = "1211386097723936788";
 
+enum DiscordCmd {
+    SetActivity {
+        details: String,
+        state: String,
+        start_ts: Option<i64>,
+        end_ts: Option<i64>,
+    },
+    Clear,
+    SetEnabled(bool),
+}
+
 pub struct DiscordState {
-    client: Mutex<Option<DiscordIpcClient>>,
-    enabled: Mutex<bool>,
+    tx: Sender<DiscordCmd>,
 }
 
 impl DiscordState {
     pub fn new() -> Self {
-        Self {
-            client: Mutex::new(None),
-            enabled: Mutex::new(true),
-        }
-    }
+        let (tx, rx) = mpsc::channel::<DiscordCmd>();
+        std::thread::Builder::new()
+            .name("vesper-discord-rpc".into())
+            .spawn(move || {
+                let mut client: Option<DiscordIpcClient> = None;
+                let mut enabled = true;
 
-    fn ensure_connected(&self) -> bool {
-        if !*self.enabled.lock().unwrap() {
-            return false;
-        }
-        let mut guard = self.client.lock().unwrap();
-        if guard.is_some() {
-            return true;
-        }
-        if let Ok(mut c) = DiscordIpcClient::new(DEFAULT_DISCORD_APP_ID) {
-            if c.connect().is_ok() {
-                *guard = Some(c);
-                return true;
-            }
-        }
-        false
+                while let Ok(cmd) = rx.recv() {
+                    match cmd {
+                        DiscordCmd::SetEnabled(next) => {
+                            enabled = next;
+                            if !enabled {
+                                if let Some(mut c) = client.take() {
+                                    let _ = c.close();
+                                }
+                            }
+                        }
+                        DiscordCmd::Clear => {
+                            if let Some(c) = client.as_mut() {
+                                let _ = c.clear_activity();
+                            }
+                        }
+                        DiscordCmd::SetActivity {
+                            details,
+                            state,
+                            start_ts,
+                            end_ts,
+                        } => {
+                            if !enabled {
+                                continue;
+                            }
+                            if client.is_none() {
+                                if let Ok(mut c) = DiscordIpcClient::new(DEFAULT_DISCORD_APP_ID) {
+                                    if c.connect().is_ok() {
+                                        client = Some(c);
+                                    }
+                                }
+                            }
+                            if let Some(c) = client.as_mut() {
+                                let mut act = activity::Activity::new()
+                                    .details(&details)
+                                    .state(&state)
+                                    .assets(
+                                        activity::Assets::new()
+                                            .large_image("Vesper")
+                                            .large_text("Vesper for Windows"),
+                                    );
+                                if let (Some(s), Some(e)) = (start_ts, end_ts) {
+                                    act = act.timestamps(activity::Timestamps::new().start(s).end(e));
+                                } else if let Some(s) = start_ts {
+                                    act = act.timestamps(activity::Timestamps::new().start(s));
+                                }
+                                if c.set_activity(act).is_err() {
+                                    client = None;
+                                }
+                            }
+                        }
+                    }
+                }
+            })
+            .ok();
+        Self { tx }
     }
 
     pub fn set_activity(
@@ -40,45 +91,20 @@ impl DiscordState {
         start_ts: Option<i64>,
         end_ts: Option<i64>,
     ) {
-        if !self.ensure_connected() {
-            return;
-        }
-        let mut guard = self.client.lock().unwrap();
-        if let Some(c) = guard.as_mut() {
-            let mut act = activity::Activity::new()
-                .details(details)
-                .state(state)
-                .assets(
-                    activity::Assets::new()
-                        .large_image("Vesper")
-                        .large_text("Vesper for Windows"),
-                );
-            if let (Some(s), Some(e)) = (start_ts, end_ts) {
-                act = act.timestamps(activity::Timestamps::new().start(s).end(e));
-            } else if let Some(s) = start_ts {
-                act = act.timestamps(activity::Timestamps::new().start(s));
-            }
-            if c.set_activity(act).is_err() {
-                *guard = None;
-            }
-        }
+        let _ = self.tx.send(DiscordCmd::SetActivity {
+            details: details.to_string(),
+            state: state.to_string(),
+            start_ts,
+            end_ts,
+        });
     }
 
     pub fn clear(&self) {
-        let mut guard = self.client.lock().unwrap();
-        if let Some(c) = guard.as_mut() {
-            let _ = c.clear_activity();
-        }
+        let _ = self.tx.send(DiscordCmd::Clear);
     }
 
     pub fn set_enabled(&self, enabled: bool) {
-        *self.enabled.lock().unwrap() = enabled;
-        if !enabled {
-            let mut guard = self.client.lock().unwrap();
-            if let Some(mut c) = guard.take() {
-                let _ = c.close();
-            }
-        }
+        let _ = self.tx.send(DiscordCmd::SetEnabled(enabled));
     }
 }
 

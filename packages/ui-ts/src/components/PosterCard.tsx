@@ -32,6 +32,7 @@ export const PosterCard: React.FC<Props> = React.memo(
     const [imgFailed, setImgFailed] = useState(false);
     const holdTimerRef = React.useRef<number | undefined>(undefined);
     const holdFiredRef = React.useRef(false);
+    const keyDownActiveRef = React.useRef(false);
     const resolvedPoster = resolvePosterWithRatings(item, {
       enabled: !hideRatings && posterRatings !== false,
       apiKey: rpdbApiKey,
@@ -53,7 +54,7 @@ export const PosterCard: React.FC<Props> = React.memo(
       setImgFailed(false);
     }, [primarySrc, fallbackSrc]);
 
-    const typeLabel = item.type === "series" ? t("common.series") : t("common.films");
+    const typeLabel = item.type === "series" ? t("common.series") : t("common.movie");
     const subLine =
       item._progress &&
       item._progress.season !== undefined &&
@@ -69,11 +70,13 @@ export const PosterCard: React.FC<Props> = React.memo(
         role="button"
         tabIndex={0}
         data-focusable="true"
+        data-item-id={item.id}
         data-autofocus={autoFocus ? "true" : undefined}
         onFocus={() => {
           if (onFocusItem) onFocusItem(item);
         }}
         onMouseEnter={() => {
+          if (typeof document !== "undefined" && document.body.classList.contains("tv-dpad-mode")) return;
           if (onFocusItem) onFocusItem(item);
         }}
         onClick={() => {
@@ -87,6 +90,7 @@ export const PosterCard: React.FC<Props> = React.memo(
           if (e.key === "Enter" || e.keyCode === 13) {
             e.preventDefault();
             if (e.repeat) return;
+            keyDownActiveRef.current = true;
             holdFiredRef.current = false;
             if (onLongPress) {
               if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
@@ -106,10 +110,11 @@ export const PosterCard: React.FC<Props> = React.memo(
               window.clearTimeout(holdTimerRef.current);
               holdTimerRef.current = undefined;
             }
-            if (!holdFiredRef.current) {
+            if (keyDownActiveRef.current && !holdFiredRef.current) {
               e.preventDefault();
               onOpen(item);
             }
+            keyDownActiveRef.current = false;
             holdFiredRef.current = false;
           }
         }}
@@ -118,6 +123,7 @@ export const PosterCard: React.FC<Props> = React.memo(
             window.clearTimeout(holdTimerRef.current);
             holdTimerRef.current = undefined;
           }
+          keyDownActiveRef.current = false;
           holdFiredRef.current = false;
         }}
       >
@@ -149,25 +155,33 @@ export const PosterCard: React.FC<Props> = React.memo(
           )}
 
           {onRemoveContinue && (
-            <button
-              type="button"
+            <span
+              role="button"
+              tabIndex={0}
               className="poster-remove-btn"
-              tabIndex={-1}
               data-tv-ignore="true"
               aria-label={t("cw.remove")}
+              title={t("cw.remove")}
               onClick={(e) => {
                 e.stopPropagation();
                 onRemoveContinue(item);
               }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onRemoveContinue(item);
+                }
+              }}
             >
               <X size={14} />
-            </button>
+            </span>
           )}
 
-          <button
-            type="button"
-            className="poster-play-badge"
+          <span
+            role="button"
             tabIndex={-1}
+            className="poster-play-badge"
             data-tv-ignore="true"
             title={t("common.play")}
             aria-label={t("common.play")}
@@ -177,7 +191,7 @@ export const PosterCard: React.FC<Props> = React.memo(
             }}
           >
             <Play size={16} fill="currentColor" />
-          </button>
+          </span>
 
           {progressPct > 0 && (
             <div className="poster-progress">

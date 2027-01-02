@@ -61,7 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.vesper.ui.VesperColors
 import dev.vesper.ui.VesperTheme
-import dev.vesper.ui.initAlderNetworkAndCache
+import dev.vesper.ui.initVesperNetworkAndCache
 import dev.vesper.ui.setupEdgeToEdgeDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -71,7 +71,7 @@ class AddonsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setupEdgeToEdgeDark()
-        initAlderNetworkAndCache(this)
+        initVesperNetworkAndCache(this)
         if (Profiles.active(this)?.authKey == null) {
             finish()
             return

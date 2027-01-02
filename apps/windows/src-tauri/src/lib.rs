@@ -9,13 +9,17 @@ mod torrent_engine;
 use discord_rpc::DiscordState;
 use mpv_engine::MpvEngine;
 use settings_ini::AppBehaviorState;
+use souvlaki::{MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, PlatformConfig};
 use torrent_engine::TorrentEngine;
 use std::sync::{Arc, Mutex};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{DragDropEvent, Emitter, LogicalPosition, LogicalSize, Manager, WindowEvent};
+use tauri::{DragDropEvent, Emitter, LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+use windows::Win32::System::Power::{
+    SetThreadExecutionState, ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOMOVE,
     SWP_NOSIZE, SW_SHOW,
@@ -23,6 +27,50 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 struct PipState {
     active: Mutex<bool>,
+    saved_bounds: Mutex<Option<(PhysicalPosition<i32>, PhysicalSize<u32>, bool)>>,
+}
+
+struct MediaControlsState {
+    controls: Mutex<Option<MediaControls>>,
+}
+
+fn apply_wake_lock(active: bool) {
+    unsafe {
+        if active {
+            let _ = SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED);
+        } else {
+            let _ = SetThreadExecutionState(ES_CONTINUOUS);
+        }
+    }
+}
+
+#[tauri::command]
+fn set_wake_lock(active: bool) {
+    apply_wake_lock(active);
+}
+
+#[tauri::command]
+fn update_media_metadata(
+    media: tauri::State<'_, MediaControlsState>,
+    title: String,
+    subtitle: Option<String>,
+    playing: bool,
+) {
+    if let Ok(mut guard) = media.controls.lock() {
+        if let Some(ctrl) = guard.as_mut() {
+            let _ = ctrl.set_metadata(MediaMetadata {
+                title: Some(&title),
+                artist: subtitle.as_deref(),
+                album: Some("Vesper"),
+                ..Default::default()
+            });
+            let _ = ctrl.set_playback(if playing {
+                MediaPlayback::Playing { progress: None }
+            } else {
+                MediaPlayback::Paused { progress: None }
+            });
+        }
+    }
 }
 
 fn clamp_ui_scale(scale: f64) -> f64 {
@@ -43,12 +91,36 @@ fn set_cursor_visible(window: tauri::WebviewWindow, visible: bool) -> Result<(),
     window.set_cursor_visible(visible).map_err(|e| e.to_string())
 }
 
+fn restore_from_pip(window: &tauri::WebviewWindow, pip: &PipState) {
+    let _ = window.set_always_on_top(false);
+    let _ = window.set_decorations(true);
+    let _ = window.set_min_size(Some(LogicalSize::new(960.0, 580.0)));
+    if let Some((pos, size, was_max)) = pip.saved_bounds.lock().unwrap().take() {
+        let _ = window.set_size(size);
+        let _ = window.set_position(pos);
+        if was_max {
+            let _ = window.maximize();
+        }
+    } else {
+        let _ = window.set_size(LogicalSize::new(1400.0, 840.0));
+        let _ = window.center();
+    }
+}
+
 #[tauri::command]
 fn toggle_pip(window: tauri::WebviewWindow, pip: tauri::State<'_, PipState>) -> Result<bool, String> {
     let mut active = pip.active.lock().unwrap();
     let next = !*active;
     if next {
+        let was_max = window.is_maximized().unwrap_or(false);
+        if was_max {
+            let _ = window.unmaximize();
+        }
+        if let (Ok(pos), Ok(size)) = (window.outer_position(), window.inner_size()) {
+            *pip.saved_bounds.lock().unwrap() = Some((pos, size, was_max));
+        }
         let _ = window.set_fullscreen(false);
+        let _ = window.set_min_size(None::<LogicalSize<f64>>);
         let _ = window.set_decorations(false);
         let _ = window.set_always_on_top(true);
         let _ = window.set_size(LogicalSize::new(480.0, 270.0));
@@ -59,13 +131,20 @@ fn toggle_pip(window: tauri::WebviewWindow, pip: tauri::State<'_, PipState>) -> 
             let _ = window.set_position(LogicalPosition::new((sw - 504.0).max(0.0), (sh - 320.0).max(0.0)));
         }
     } else {
-        let _ = window.set_always_on_top(false);
-        let _ = window.set_decorations(true);
-        let _ = window.set_size(LogicalSize::new(1400.0, 840.0));
-        let _ = window.center();
+        restore_from_pip(&window, &pip);
     }
     *active = next;
     Ok(next)
+}
+
+#[tauri::command]
+fn exit_pip(window: tauri::WebviewWindow, pip: tauri::State<'_, PipState>) -> Result<(), String> {
+    let mut active = pip.active.lock().unwrap();
+    if *active {
+        restore_from_pip(&window, &pip);
+        *active = false;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -132,6 +211,10 @@ pub fn run() {
         .manage(behavior)
         .manage(PipState {
             active: Mutex::new(false),
+            saved_bounds: Mutex::new(None),
+        })
+        .manage(MediaControlsState {
+            controls: Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
             mpv_engine::mpv_status,
@@ -152,6 +235,7 @@ pub fn run() {
             stremio_proxy::http_fetch,
             stremio_proxy::check_streaming_server,
             torrent_engine::start_torrent_stream,
+            torrent_engine::start_torrent_file,
             torrent_engine::stop_torrent_stream,
             torrent_engine::get_torrent_status,
             torrent_engine::get_p2p_status,
@@ -162,7 +246,10 @@ pub fn run() {
             settings_ini::set_rtx_vsr_persisted,
             set_ui_scale,
             set_cursor_visible,
+            set_wake_lock,
+            update_media_metadata,
             toggle_pip,
+            exit_pip,
             get_launch_args,
             pick_media_file,
             pick_subtitle_file,
@@ -189,6 +276,43 @@ pub fn run() {
                     eprintln!("[Vesper] libmpv init warning: {e}");
                 } else {
                     println!("[Vesper] libmpv initialized with portable_config");
+                }
+
+                // Wire Windows SMTC hardware media keys via souvlaki
+                let config = PlatformConfig {
+                    dbus_name: "vesper",
+                    display_name: "Vesper",
+                    hwnd: Some(raw as *mut std::ffi::c_void),
+                };
+                if let Ok(mut controls) = MediaControls::new(config) {
+                    let app_handle = app.handle().clone();
+                    let mpv_for_media = app.state::<Arc<MpvEngine>>().inner().clone();
+                    if controls
+                        .attach(move |event: MediaControlEvent| match event {
+                            MediaControlEvent::Play => {
+                                let _ = mpv_for_media.set_property("pause", "no");
+                            }
+                            MediaControlEvent::Pause => {
+                                let _ = mpv_for_media.set_property("pause", "yes");
+                            }
+                            MediaControlEvent::Toggle => {
+                                let _ = mpv_for_media.command(&["cycle", "pause"]);
+                            }
+                            MediaControlEvent::Next => {
+                                let _ = app_handle.emit("app:media-key", "next");
+                            }
+                            MediaControlEvent::Previous => {
+                                let _ = app_handle.emit("app:media-key", "prev");
+                            }
+                            MediaControlEvent::Stop => {
+                                let _ = app_handle.emit("app:media-key", "stop");
+                            }
+                            _ => {}
+                        })
+                        .is_ok()
+                    {
+                        *app.state::<MediaControlsState>().controls.lock().unwrap() = Some(controls);
+                    }
                 }
             }
 
@@ -224,6 +348,8 @@ pub fn run() {
                         });
                     }
                     "quit" => {
+                        let _ = app.emit("app:flush-progress", ());
+                        apply_wake_lock(false);
                         app.state::<Arc<TorrentEngine>>().shutdown_and_cleanup();
                         app.state::<Arc<MpvEngine>>().shutdown();
                         app.exit(0);
@@ -281,8 +407,15 @@ pub fn run() {
                     let s = app.state::<AppBehaviorState>().settings.lock().unwrap().clone();
                     if !s.close_on_exit {
                         api.prevent_close();
+                        let mpv = app.state::<Arc<MpvEngine>>().inner().clone();
+                        std::thread::spawn(move || {
+                            let _ = mpv.set_property("pause", "yes");
+                        });
+                        apply_wake_lock(false);
                         let _ = window.hide();
                     } else {
+                        let _ = app.emit("app:flush-progress", ());
+                        apply_wake_lock(false);
                         app.state::<Arc<TorrentEngine>>().shutdown_and_cleanup();
                         app.state::<Arc<MpvEngine>>().shutdown();
                     }

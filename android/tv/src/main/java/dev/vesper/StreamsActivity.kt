@@ -139,7 +139,7 @@ class StreamsActivity : Screen() {
             refrost()
         }
         setContentView(FrameLayout(this).apply {
-            setBackgroundColor(BASE)
+            setBackgroundColor(bgColor)
             addView(art, FrameLayout.LayoutParams(-1, -1))
             addView(View(context).apply {
                 background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -436,7 +436,7 @@ class StreamsActivity : Screen() {
         setPadding(dp(5), dp(2), dp(5), dp(2))
     }
 
-    /** Settings › Source list › Clean: Alder's columns, read from the add-on's names (see Stream). */
+    /** Settings › Source list › Clean: Vesper's columns, read from the add-on's names (see Stream). */
     private fun sourceFacts(detail: LinearLayout, s: Stream, addon: String, best: Boolean) {
         if (best) detail.addView(bestTag(), wrap().apply { marginEnd = dp(7) })
         detail.addView(text(sourceSummary(s), BODY, bold = true, color = TEXT_2).onArt().apply {

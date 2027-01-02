@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
-/** Media3's DefaultMediaSourceFactory reflects into the DASH module, which Alder does not ship (#191). */
+/** Media3's DefaultMediaSourceFactory reflects into the DASH module, which Vesper does not ship (#191). */
 class PlaybackSourceTest {
     private val dir = File("src/main/java/dev/vesper")
         .takeIf { it.exists() } ?: File("app/src/main/java/dev/vesper")

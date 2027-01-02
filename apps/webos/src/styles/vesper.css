@@ -2316,6 +2316,34 @@ html[data-ui-scale="225"] .player-top-toast { zoom: 1.5; }
 .top-bar-actions {
   flex-shrink: 0;
 }
+html[data-ui-scale="125"] .top-bar,
+html[data-ui-scale="150"] .top-bar {
+  padding: 0 20px;
+}
+html[data-ui-scale="125"] .top-bar-brand,
+html[data-ui-scale="150"] .top-bar-brand {
+  margin-right: 12px;
+  font-size: 24px;
+}
+html[data-ui-scale="125"] .top-bar-tab,
+html[data-ui-scale="150"] .top-bar-tab {
+  font-size: 13.5px;
+  padding: 6px 8px;
+  margin-right: 2px;
+}
+html[data-ui-scale="125"] .top-bar-icon-btn,
+html[data-ui-scale="150"] .top-bar-icon-btn {
+  width: 34px;
+  height: 34px;
+  margin-right: 4px;
+}
+html[data-ui-scale="125"] .top-bar-clock {
+  margin-left: 8px;
+  font-size: 14px;
+}
+html[data-ui-scale="150"] .top-bar-clock {
+  display: none;
+}
 html[data-ui-scale="175"] .top-bar,
 html[data-ui-scale="200"] .top-bar,
 html[data-ui-scale="225"] .top-bar {

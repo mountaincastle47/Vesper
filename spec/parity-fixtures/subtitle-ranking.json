@@ -60,6 +60,28 @@
       ],
       "expectedTopId": "right-sub",
       "expectedBottomId": "wrong-ep-sub"
+    },
+    {
+      "name": "three_digit_episode_matches_exact_s01e105_not_s01e10",
+      "videoId": "tt0388629:1:105",
+      "titleName": "One Piece",
+      "releaseText": "One.Piece.S01E105.1080p.WEB-DL.mkv",
+      "candidates": [
+        {
+          "id": "wrong-ep10",
+          "url": "https://example.com/One.Piece.S01E10.ko.srt",
+          "lang": "ko",
+          "releaseName": "One.Piece.S01E10.1080p.WEB-DL"
+        },
+        {
+          "id": "right-ep105",
+          "url": "https://example.com/One.Piece.S01E105.ko.srt",
+          "lang": "ko",
+          "releaseName": "One.Piece.S01E105.1080p.WEB-DL"
+        }
+      ],
+      "expectedTopId": "right-ep105",
+      "expectedBottomId": "wrong-ep10"
     }
   ]
 }

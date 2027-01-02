@@ -1013,7 +1013,14 @@ pub fn auto_sync_srt_against_reference(target_text: &str, ref_text: &str) -> Opt
     }
 
     let scale_changed = (best_scale - 1.0).abs() > 0.005;
-    let offset_changed = best_offset_ms.abs() >= 80;
+    // Zero-bias guard: if offset=0 at 1.0x already aligns strongly, don't shift.
+    if !scale_changed && best_offset_ms.abs() >= 150 {
+        let (zero_sc, _) = speech_f1_score_ms(&r_merged, r_total, &r_starts, &t_cues, 0);
+        if zero_sc >= 0.45 && zero_sc >= best_score - 0.12 {
+            return None;
+        }
+    }
+    let offset_changed = best_offset_ms.abs() >= 150;
     if !scale_changed && !offset_changed {
         return None;
     }

@@ -245,9 +245,6 @@ class PlayerActivity : Screen() {
         dialogueProcessor.enabled = Settings.clearDialogue(this)
         val syncPrefs = getSharedPreferences("vesper_sub_sync_cache", MODE_PRIVATE)
         val cachedSync = syncPrefs.getString("v2", null)
-            ?: getSharedPreferences("alder_sub_sync_cache", MODE_PRIVATE).getString("v2", null)?.also { legacy ->
-                syncPrefs.edit().putString("v2", legacy).apply()
-            }
         LiveSubtitleAutoSyncer.importCacheJson(cachedSync)
         LiveSubtitleAutoSyncer.onCacheChanged = { json ->
             syncPrefs.edit().putString("v2", json).apply()
@@ -302,7 +299,19 @@ class PlayerActivity : Screen() {
         val selector = DefaultTrackSelector(this).apply {
             setParameters(buildUponParameters().setAllowInvalidateSelectionsOnRendererCapabilitiesChange(true))
         }
-        player = ExoPlayer.Builder(this, renderers).setLoadControl(load).setTrackSelector(selector).build()
+        player = ExoPlayer.Builder(this, renderers)
+            .setLoadControl(load)
+            .setTrackSelector(selector)
+            .setAudioAttributes(
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+        mediaSession = runCatching { androidx.media3.session.MediaSession.Builder(this, player).build() }.getOrNull()
         player.setPlaybackSpeed(speed)
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
@@ -495,6 +504,7 @@ class PlayerActivity : Screen() {
                 if (state == Player.STATE_BUFFERING) showLoading(if (started) getString(R.string.player_loading) else startMessage
                     ?: getString(R.string.player_starting, currentSource?.stream?.label.orEmpty()))
                 if (state == Player.STATE_READY) {
+                    main.removeCallbacks(midStallTimeout)
                     updateSpeedAvailability()
                     val dur = player.duration
                     if (!started && startAt > 0L && dur > 30_000L &&
@@ -511,16 +521,29 @@ class PlayerActivity : Screen() {
                     }
                 }
                 // A seek buffers too; only stalls in plain playback count.
-                if (state == Player.STATE_BUFFERING && started && player.playWhenReady && System.currentTimeMillis() - seekedAt > 2_000) stalled()
+                if (state == Player.STATE_BUFFERING && started && player.playWhenReady) {
+                    main.removeCallbacks(midStallTimeout)
+                    main.postDelayed(midStallTimeout, START_WAIT)
+                    if (System.currentTimeMillis() - seekedAt > 2_000) stalled()
+                } else if (state != Player.STATE_BUFFERING) {
+                    main.removeCallbacks(midStallTimeout)
+                }
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 playPause.foreground = centred(if (playWhenReady) R.drawable.ic_pause else R.drawable.ic_play, 25, BASE)
                 buttonLabels[playPause]?.text = getString(if (playWhenReady) R.string.player_pause else R.string.action_play)
                 pausedShade.visibility = if (playWhenReady) View.GONE else View.VISIBLE
-                if (playWhenReady) { if (shown) showControls(null) }
-                else if (options.visibility != View.VISIBLE && upNextPanel.visibility != View.VISIBLE &&
-                    stallPanel.visibility != View.VISIBLE && stillPanel.visibility != View.VISIBLE) showControls(playPause)
+                main.removeCallbacks(pauseScreenOffTask)
+                if (playWhenReady) {
+                    view.keepScreenOn = true
+                    if (shown) showControls(null)
+                } else {
+                    main.removeCallbacks(midStallTimeout)
+                    main.postDelayed(pauseScreenOffTask, 30_000L)
+                    if (options.visibility != View.VISIBLE && upNextPanel.visibility != View.VISIBLE &&
+                        stallPanel.visibility != View.VISIBLE && stillPanel.visibility != View.VISIBLE) showControls(playPause)
+                }
             }
 
             override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -558,18 +581,18 @@ class PlayerActivity : Screen() {
                 }.joinToString("\n")
                 if (joined.isNotEmpty()) {
                     if (activeEmbCueStartMs >= 0L && joined != activeEmbCueText) {
-                        liveAutoSyncer.onEmbeddedCue(activeEmbCueStartMs, pos, isProvisional = false)
+                        liveAutoSyncer.onEmbeddedCue(activeEmbCueStartMs, pos, isProvisional = false, text = activeEmbCueText)
                         activeEmbCueStartMs = pos
                         activeEmbCueText = joined
                         // Feed provisional start immediately (marked provisional so we never lock on guessed end)
-                        liveAutoSyncer.onEmbeddedCue(pos, pos + 2_000L, isProvisional = true)
+                        liveAutoSyncer.onEmbeddedCue(pos, pos + 2_000L, isProvisional = true, text = joined)
                     } else if (activeEmbCueStartMs < 0L) {
                         activeEmbCueStartMs = pos
                         activeEmbCueText = joined
-                        liveAutoSyncer.onEmbeddedCue(pos, pos + 2_000L, isProvisional = true)
+                        liveAutoSyncer.onEmbeddedCue(pos, pos + 2_000L, isProvisional = true, text = joined)
                     }
                 } else if (activeEmbCueStartMs >= 0L) {
-                    liveAutoSyncer.onEmbeddedCue(activeEmbCueStartMs, pos, isProvisional = false)
+                    liveAutoSyncer.onEmbeddedCue(activeEmbCueStartMs, pos, isProvisional = false, text = activeEmbCueText)
                     activeEmbCueStartMs = -1L
                     activeEmbCueText = ""
                 }
@@ -1035,6 +1058,19 @@ class PlayerActivity : Screen() {
 
     internal lateinit var volumeHud: VolumeHudView
     internal val hideVolumeHudTask = Runnable { if (::volumeHud.isInitialized) volumeHud.visibility = View.GONE }
+    internal var mediaSession: androidx.media3.session.MediaSession? = null
+    internal val pauseScreenOffTask = Runnable {
+        if (::view.isInitialized && ::player.isInitialized && !player.playWhenReady) view.keepScreenOn = false
+    }
+    internal val midStallTimeout = Runnable {
+        if (!isFinishing && !isDestroyed && started && ::player.isInitialized &&
+            player.playWhenReady && player.playbackState == Player.STATE_BUFFERING &&
+            at + 1 < sources.size
+        ) {
+            android.util.Log.w("Vesper", "mid-playback stall >12s on source ${at + 1}/${sources.size}; failing over")
+            next(Failure.TIMEOUT)
+        }
+    }
 
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1317,6 +1353,8 @@ class PlayerActivity : Screen() {
             main.removeCallbacks(skipTask)
             main.removeCallbacks(loadingTask)
             main.removeCallbacks(startTimeout)
+            main.removeCallbacks(midStallTimeout)
+            main.removeCallbacks(pauseScreenOffTask)
             main.removeCallbacks(seekTask)
             checkpoint.captureResumeOnPause(player.playWhenReady, isFinishing)
             player.pause()
@@ -1340,6 +1378,8 @@ class PlayerActivity : Screen() {
         main.removeCallbacks(loadingTask)
         // A paused source in the background shows no picture: timing it out would skip a good source.
         main.removeCallbacks(startTimeout)
+        main.removeCallbacks(midStallTimeout)
+        main.removeCallbacks(pauseScreenOffTask)
         main.removeCallbacks(seekTask)
         main.removeCallbacks(hideVolumeHudTask)
         player.pause()
@@ -1351,6 +1391,8 @@ class PlayerActivity : Screen() {
         resolvingStreams = null
         closeInFlightOpened(markDestroyed = true)
         main.removeCallbacks(startTimeout)
+        main.removeCallbacks(midStallTimeout)
+        main.removeCallbacks(pauseScreenOffTask)
         opened?.close()
         opened = null
         main.removeCallbacks(loadingTask)
@@ -1358,6 +1400,8 @@ class PlayerActivity : Screen() {
         main.removeCallbacks(hideUpNextTask)
         main.removeCallbacks(hideVolumeHudTask)
         speechVadProcessor.enabled = false
+        mediaSession?.release()
+        mediaSession = null
         if (::status.isInitialized) player.release()
         super.onDestroy()
     }

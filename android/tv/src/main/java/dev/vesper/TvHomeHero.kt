@@ -564,7 +564,7 @@ internal fun MainActivity.browseInfo(): View {
         // the next title.
         addOnLayoutChangeListener { _, _, top, _, _, _, _, _, _ ->
             if (page.isGrid) return@addOnLayoutChangeListener
-            val minTop = if (genreStrip.visibility == View.VISIBLE) dp(HEADER_H + 44) else dp(HEADER_H - 12)
+            val minTop = if (genreStrip.visibility == View.VISIBLE) dp(HEADER_H + 52) else dp(HEADER_H + 8)
             nextHeroMaxLines(top, minTop, heroAbout.maxLines)?.let { next -> heroAbout.post { heroAbout.maxLines = next } }
         }
     }

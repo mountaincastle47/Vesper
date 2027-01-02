@@ -14,6 +14,8 @@ export type HomeCategoryFilter = "all" | "movie" | "series";
 interface Props {
   heading?: string;
   showCategoryFilter?: boolean;
+  showOkHint?: boolean;
+  topPadding?: string;
   hero: MetaPreview | null;
   heroItems?: MetaPreview[];
   hideHero?: boolean;
@@ -23,6 +25,7 @@ interface Props {
   continueWatching: MetaPreview[];
   rails: CatalogRail[];
   loading: boolean;
+  onRetry?: () => void;
   onOpenDetails: (item: MetaPreview) => void;
   onPlayNow: (item: MetaPreview) => void;
   onShowSources: (item: MetaPreview) => void;
@@ -46,6 +49,8 @@ function inferRailTypeLabel(rail: CatalogRail, t: (k: any) => string): string {
 export const HomePage: React.FC<Props> = ({
   heading,
   showCategoryFilter,
+  showOkHint = true,
+  topPadding = "96px 56px 12px",
   hero,
   hideHero,
   hideRatings,
@@ -54,6 +59,7 @@ export const HomePage: React.FC<Props> = ({
   continueWatching,
   rails,
   loading,
+  onRetry,
   onOpenDetails,
   onPlayNow,
   onShowSources,
@@ -64,6 +70,7 @@ export const HomePage: React.FC<Props> = ({
   const fmtRuntime = (rt?: string) => (rt && lang === "ko" ? rt.replace(/\s*min(?:utes?|s)?\b/gi, "분") : rt);
 
   const [categoryFilter, setCategoryFilter] = useState<HomeCategoryFilter>("all");
+  const [logoFailed, setLogoFailed] = useState(false);
 
   const filteredCw = useMemo(
     () =>
@@ -93,16 +100,23 @@ export const HomePage: React.FC<Props> = ({
   useEffect(() => {
     setFocusedItem((prev) => {
       if (prev) {
-        const stillInCw = filteredCw.some((x) => x.id === prev.id);
-        const stillInRails = filteredRails.some((r) => r.items.some((x) => x.id === prev.id));
-        if (stillInCw || stillInRails) return prev;
+        const freshCw = filteredCw.find((x) => x.id === prev.id);
+        if (freshCw) return freshCw;
+        for (const r of filteredRails) {
+          const freshRailItem = r.items.find((x) => x.id === prev.id);
+          if (freshRailItem) return freshRailItem;
+        }
       }
       return firstItem;
     });
-  }, [heading, firstItem?.id, filteredCw.length, filteredRails.length]);
+  }, [heading, categoryFilter, firstItem, filteredCw, filteredRails]);
 
   const activeHero = hideHero ? null : focusedItem || firstItem;
   const desiredBackdrop = activeHero ? activeHero.background || activeHero.poster : undefined;
+
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [activeHero?.id, activeHero?.logo]);
 
   useEffect(() => {
     if (!desiredBackdrop) {
@@ -111,7 +125,7 @@ export const HomePage: React.FC<Props> = ({
     }
     const id = window.setTimeout(() => {
       setBackdropUrl(desiredBackdrop);
-    }, 220);
+    }, 120);
     return () => window.clearTimeout(id);
   }, [desiredBackdrop]);
 
@@ -119,31 +133,48 @@ export const HomePage: React.FC<Props> = ({
     setFocusedItem(item);
   }, []);
 
+  const handleRemoveContinueSafe = useCallback(
+    (item: MetaPreview) => {
+      if (!onRemoveContinue) return;
+      const cwIdx = filteredCw.findIndex((x) => x.id === item.id);
+      const nextTargetId =
+        cwIdx >= 0
+          ? filteredCw[cwIdx + 1]?.id || filteredCw[cwIdx - 1]?.id || filteredRails[0]?.items[0]?.id
+          : undefined;
+      onRemoveContinue(item);
+      window.setTimeout(() => {
+        if (nextTargetId) {
+          const el = document.querySelector<HTMLElement>(`.poster-card[data-item-id="${CSS.escape ? CSS.escape(nextTargetId) : nextTargetId}"]`);
+          if (el) {
+            el.focus();
+            return;
+          }
+        }
+        const fallback = document.querySelector<HTMLElement>(".browse-hero .btn-primary, .poster-card");
+        fallback?.focus();
+      }, 40);
+    },
+    [onRemoveContinue, filteredCw, filteredRails]
+  );
+
   const hasAnyCards = filteredCw.length > 0 || filteredRails.some((r) => r.items.length > 0);
 
   const heroKickerText = useMemo(() => {
     if (!activeHero) return "";
     if (activeHero._progress) {
-      const ep =
-        activeHero._progress.season && activeHero._progress.episode
-          ? ` · S${activeHero._progress.season} E${activeHero._progress.episode}`
-          : activeHero.type === "movie"
-          ? ` · ${lang === "ko" ? "영화" : "Movie"}`
-          : ` · ${lang === "ko" ? "시리즈" : "Series"}`;
+      const hasEp =
+        activeHero._progress.season !== undefined && activeHero._progress.episode !== undefined;
+      const ep = hasEp
+        ? ` · S${activeHero._progress.season} E${activeHero._progress.episode}`
+        : activeHero.type === "movie"
+        ? ` · ${t("common.movie")}`
+        : ` · ${t("common.series")}`;
       return `${t("home.continue_watching")}${ep}`;
     }
     if (heading) return heading;
-    const featured = lang === "ko" ? "추천" : "Featured";
-    const kind =
-      activeHero.type === "movie"
-        ? lang === "ko"
-          ? "영화"
-          : "Movie"
-        : lang === "ko"
-        ? "시리즈"
-        : "Series";
-    return `${featured} · ${kind}`;
-  }, [activeHero, heading, lang, t]);
+    const kind = activeHero.type === "movie" ? t("common.movie") : t("common.series");
+    return `${t("common.featured")} · ${kind}`;
+  }, [activeHero, heading, t]);
 
   return (
     <div className="browse-stage-root">
@@ -157,7 +188,7 @@ export const HomePage: React.FC<Props> = ({
       )}
 
       {showCategoryFilter && (
-        <div className="home-filter-bar" role="tablist" aria-label={lang === "ko" ? "카테고리 필터" : "Category filter"}>
+        <div className="home-filter-bar" role="tablist" aria-label={t("common.category_filter")}>
           {(
             [
               { id: "all", label: t("common.all") },
@@ -189,8 +220,14 @@ export const HomePage: React.FC<Props> = ({
               </div>
             )}
             <div className="hero-brand-slot">
-              {activeHero.logo ? (
-                <img className="hero-logo" src={activeHero.logo} alt={activeHero.name} decoding="async" />
+              {activeHero.logo && !logoFailed ? (
+                <img
+                  className="hero-logo"
+                  src={activeHero.logo}
+                  alt={activeHero.name}
+                  decoding="async"
+                  onError={() => setLogoFailed(true)}
+                />
               ) : (
                 <h1 className="hero-title">{activeHero.name}</h1>
               )}
@@ -232,17 +269,17 @@ export const HomePage: React.FC<Props> = ({
                   className="btn-secondary"
                   aria-label={t("cw.remove")}
                   title={t("cw.remove")}
-                  onClick={() => onRemoveContinue(activeHero)}
+                  onClick={() => handleRemoveContinueSafe(activeHero)}
                 >
                   <X size={15} /> {t("common.remove")}
                 </button>
               )}
-              <span className="browse-hero-hint">{t("home.ok_to_open")}</span>
+              {showOkHint && <span className="browse-hero-hint">{t("home.ok_to_open")}</span>}
             </div>
           </div>
         </section>
       ) : (
-        <div style={{ padding: "96px 56px 12px", position: "relative", zIndex: 2 }}>
+        <div style={{ padding: topPadding, position: "relative", zIndex: 2 }}>
           <h1 className="page-heading">{heading || t("nav.home")}</h1>
         </div>
       )}
@@ -252,6 +289,7 @@ export const HomePage: React.FC<Props> = ({
         rails={filteredRails}
         loading={loading}
         hasAnyCards={hasAnyCards}
+        categoryFilter={categoryFilter}
         hideRatings={hideRatings}
         posterRatings={posterRatings}
         rpdbApiKey={rpdbApiKey}
@@ -259,8 +297,9 @@ export const HomePage: React.FC<Props> = ({
         onOpenDetails={onOpenDetails}
         onPlayNow={onPlayNow}
         onShowSources={onShowSources}
-        onRemoveContinue={onRemoveContinue}
+        onRemoveContinue={onRemoveContinue ? handleRemoveContinueSafe : undefined}
         onContinueMenu={onContinueMenu}
+        onRetry={onRetry}
         t={t}
         tCatalogTitle={tCatalogTitle}
       />
@@ -273,6 +312,7 @@ interface RailsSectionProps {
   rails: CatalogRail[];
   loading: boolean;
   hasAnyCards: boolean;
+  categoryFilter: HomeCategoryFilter;
   hideRatings?: boolean;
   posterRatings?: boolean;
   rpdbApiKey?: string;
@@ -282,6 +322,7 @@ interface RailsSectionProps {
   onShowSources: (item: MetaPreview) => void;
   onRemoveContinue?: (item: MetaPreview) => void;
   onContinueMenu?: (item: MetaPreview) => void;
+  onRetry?: () => void;
   t: (k: any, v?: any) => string;
   tCatalogTitle: (title: string) => string;
 }
@@ -292,6 +333,7 @@ const CatalogRailsSection: React.FC<RailsSectionProps> = React.memo(
     rails,
     loading,
     hasAnyCards,
+    categoryFilter,
     hideRatings,
     posterRatings,
     rpdbApiKey,
@@ -301,6 +343,7 @@ const CatalogRailsSection: React.FC<RailsSectionProps> = React.memo(
     onShowSources,
     onRemoveContinue,
     onContinueMenu,
+    onRetry,
     t,
     tCatalogTitle,
   }) => (
@@ -308,6 +351,19 @@ const CatalogRailsSection: React.FC<RailsSectionProps> = React.memo(
       {loading && !hasAnyCards && (
         <div style={{ color: "var(--text-muted)", padding: "24px 0" }}>
           {t("home.loading_catalogs")}
+        </div>
+      )}
+
+      {!loading && !hasAnyCards && (
+        <div style={{ color: "var(--text-muted)", padding: "36px 0" }}>
+          <div style={{ marginBottom: 14 }}>
+            {categoryFilter !== "all" ? t("home.empty_filter") : t("home.empty_offline")}
+          </div>
+          {onRetry && categoryFilter === "all" && (
+            <button type="button" className="btn-secondary" onClick={onRetry}>
+              {t("common.retry")}
+            </button>
+          )}
         </div>
       )}
 

@@ -17,12 +17,33 @@ object Profiles {
 
     fun all(context: Context): List<Profile> = readProfiles(prefs(context))
 
+    fun hashPin(rawPin: String): String {
+        val trimmed = rawPin.trim()
+        if (trimmed.isEmpty() || trimmed.startsWith("sha256:")) return trimmed
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest("vesper-pin:$trimmed".toByteArray(Charsets.UTF_8))
+        return "sha256:" + digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun matchesPin(storedPin: String?, enteredPin: String): Boolean {
+        if (storedPin.isNullOrEmpty()) return true
+        val trimmed = enteredPin.trim()
+        if (storedPin.startsWith("sha256:")) return storedPin == hashPin(trimmed)
+        return storedPin == trimmed
+    }
+
     fun readProfiles(prefs: SharedPreferences): List<Profile> {
         migrate(prefs)
-        return JSONArray(prefs.getString("profiles", "[]")).objects()
-            .map { Profile(it.getString("id"), it.getString("name"), it.getInt("color").takeIf { c -> c in COLORS } ?: COLORS[0],
-                // "credential": profiles saved by a newer build (modular accounts) after a downgrade; reading only "authKey" crashed launch.
-                it.optString("authKey").ifEmpty { it.getString("credential") }, it.optString("pin").ifEmpty { null }) }
+        val arr = runCatching { JSONArray(prefs.getString("profiles", "[]")) }.getOrDefault(JSONArray())
+        return arr.objects().mapNotNull {
+            runCatching {
+                val id = it.optString("id").ifEmpty { return@mapNotNull null }
+                val name = it.optString("name").ifEmpty { "Profile $id" }
+                val color = it.optInt("color", COLORS[0]).takeIf { c -> c in COLORS } ?: COLORS[0]
+                val cred = it.optString("authKey").ifEmpty { it.optString("credential") }
+                if (cred.isEmpty()) return@mapNotNull null
+                Profile(id, name, color, cred, it.optString("pin").ifEmpty { null })
+            }.getOrNull()
+        }
     }
 
     /** The profile in use: the one picked last, or the only one there is. */
@@ -38,7 +59,9 @@ object Profiles {
 
     fun add(context: Context, name: String, authKey: String, color: Int = COLORS[0]): Profile {
         val list = all(context)
-        val number = (1..MAX).first { n -> list.none { it.id == "$n" } }
+        val used = list.map { it.id }.toSet()
+        val number = (1..MAX).firstOrNull { "$it" !in used }
+            ?: ((list.mapNotNull { it.id.toIntOrNull() }.maxOrNull() ?: MAX) + 1)
         val profile = Profile("$number", name, color, authKey)
         save(prefs(context), list + profile)
         setActive(context, profile.id)
@@ -46,7 +69,12 @@ object Profiles {
     }
 
     fun remove(context: Context, id: String) {
+        val removed = all(context).firstOrNull { it.id == id }
         Library.listDates(context, id).edit().clear().apply()
+        val sourcesPrefs = context.getSharedPreferences("sources", Context.MODE_PRIVATE)
+        val sourcesEdit = sourcesPrefs.edit()
+        sourcesPrefs.all.keys.filter { it.startsWith("$id:") }.forEach { sourcesEdit.remove(it) }
+        sourcesEdit.apply()
         removeFromPrefs(
             accountPrefs = prefs(context),
             settingsPrefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE),
@@ -54,6 +82,8 @@ object Profiles {
             homePrefs = context.getSharedPreferences("home", Context.MODE_PRIVATE),
             id = id,
         )
+        removed?.authKey?.takeIf { it.isNotEmpty() }?.let { ProgressSaves.forget(it) }
+        Http.forget()
     }
 
     fun removeFromPrefs(
@@ -105,11 +135,12 @@ object Profiles {
 
     /** Rename or set the PIN of a profile (clearPin removes it), keeping its place in the list. */
     fun update(context: Context, id: String, name: String? = null, pin: String? = null, clearPin: Boolean = false, color: Int? = null) {
+        val hashedPin = pin?.takeIf { it.isNotBlank() }?.let(::hashPin)
         save(prefs(context), all(context).map {
             if (it.id != id) it
-            else Profile(it.id, name ?: it.name, color ?: it.color, it.authKey, if (clearPin) null else pin ?: it.pin)
+            else Profile(it.id, name ?: it.name, color ?: it.color, it.authKey, if (clearPin) null else hashedPin ?: it.pin)
         })
-        if (pin != null) WatchNext.invalidate()
+        if (pin != null || clearPin) WatchNext.invalidate()
     }
 
     private fun save(prefs: SharedPreferences, list: List<Profile>) {

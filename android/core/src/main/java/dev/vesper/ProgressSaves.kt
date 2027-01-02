@@ -28,8 +28,8 @@ object ProgressSaves {
         val old = store.getString(key, null)?.let(::JSONObject)
         if (old == null || item.optString("_mtime") >= old.optString("_mtime")) {
             val saved = JSONObject(item.toString())
-            if (provisional) saved.put("alderProvisional", true)
-            if (provisional || saved.optBoolean("alderProvisional")) {
+            if (provisional) saved.put("vesperProvisional", true)
+            if (provisional || saved.optBoolean("vesperProvisional")) {
                 val (mergedWatched, _) = Library.mergeWatchedBitfields(
                     old?.optJSONObject("state")?.text("watched"),
                     saved.optJSONObject("state")?.text("watched"),
@@ -71,9 +71,9 @@ fun newerProgress(local: JSONObject, remote: JSONObject?) =
 /** If playback started without a library item, apply its progress to the real item when it becomes available. */
 fun applyProgress(checkpoint: JSONObject, remote: JSONObject?): JSONObject {
     val local = JSONObject(checkpoint.toString())
-    if (local.optBoolean("alderProvisional") != true) return local
+    if (local.optBoolean("vesperProvisional") != true) return local
     if (remote == null) return local
-    local.remove("alderProvisional")
+    local.remove("vesperProvisional")
     if (local.optString("_mtime") <= remote.optString("_mtime")) return JSONObject(remote.toString())
     val merged = JSONObject(remote.toString())
     merged.put("_mtime", local.optString("_mtime"))

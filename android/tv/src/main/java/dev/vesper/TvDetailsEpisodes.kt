@@ -132,6 +132,7 @@ internal fun DetailsActivity.buildGuide(videos: List<Video>) {
     }, FrameLayout.LayoutParams(width + 2 * room, dp(32) + 2 * room).apply { leftMargin = x - room; topMargin = dp(88) - room })
 
     val pane = glassPane()
+    val listWidth = minOf(dp(380), (width * 0.44f).toInt().coerceAtLeast(dp(180)))
     guideRows = column(Gravity.START)
     pane.addView(ScrollView(this).apply {
         isVerticalScrollBarEnabled = false
@@ -139,11 +140,11 @@ internal fun DetailsActivity.buildGuide(videos: List<Video>) {
         isVerticalFadingEdgeEnabled = true
         setFadingEdgeLength(dp(40))
         addView(guideRows)
-    }, FrameLayout.LayoutParams(dp(380), height - dp(28)).apply {
+    }, FrameLayout.LayoutParams(listWidth, (height - dp(28)).coerceAtLeast(dp(100))).apply {
         leftMargin = dp(14); topMargin = dp(14)
     })
-    val previewX = dp(414)
-    val previewWidth = width - previewX - dp(14)
+    val previewX = listWidth + dp(30)
+    val previewWidth = (width - previewX - dp(14)).coerceAtLeast(dp(140))
     previewImage = ImageView(this).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         background = rounded(BASE, 8)

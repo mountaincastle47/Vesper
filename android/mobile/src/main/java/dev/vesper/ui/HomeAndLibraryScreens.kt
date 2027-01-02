@@ -313,7 +313,7 @@ fun HomeScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = profile?.name?.take(1)?.uppercase() ?: "A",
+                        text = profile?.name?.take(1)?.uppercase() ?: "V",
                         style = MaterialTheme.typography.titleSmall,
                         color = VesperColors.Base,
                         fontWeight = FontWeight.Bold,
@@ -345,11 +345,12 @@ fun HomeScreen(
         // Featured Hero Banner
         if (heroItem != null) {
             item {
+                val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .aspectRatio(16f / 10f)
+                        .then(if (isLandscape) Modifier.height(220.dp) else Modifier.aspectRatio(16f / 10f))
                         .clip(RoundedCornerShape(18.dp))
                         .background(VesperColors.SurfaceElevated)
                         .clickable {
@@ -397,15 +398,19 @@ fun HomeScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = {
-                                    context.startActivity(
-                                        Intent(context, PlayerActivity::class.java)
-                                            .putExtra("id", heroItem.id)
-                                            .putExtra("type", heroItem.type)
-                                            .putExtra("videoId", heroItem.id)
-                                            .putExtra("name", heroItem.name)
-                                            .putExtra("poster", heroItem.poster)
-                                            .putExtra("background", heroItem.background)
-                                    )
+                                    if (heroItem.type == "series") {
+                                        openDetails(heroItem.id, heroItem.type, heroItem.name, heroItem.poster, heroItem.background)
+                                    } else {
+                                        context.startActivity(
+                                            Intent(context, PlayerActivity::class.java)
+                                                .putExtra("id", heroItem.id)
+                                                .putExtra("type", heroItem.type)
+                                                .putExtra("videoId", heroItem.id)
+                                                .putExtra("name", heroItem.name)
+                                                .putExtra("poster", heroItem.poster)
+                                                .putExtra("background", heroItem.background)
+                                        )
+                                    }
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = VesperColors.Tungsten,
@@ -493,7 +498,7 @@ fun HomeScreen(
                 }
             }
         } else {
-            items(filteredRows, key = { "${it.type}:${it.title}" }) { row ->
+            items(filteredRows.withIndex().toList(), key = { (idx, r) -> "${idx}_${r.type}:${r.title}" }) { (rowIdx, row) ->
                 Column(modifier = Modifier.padding(top = 16.dp)) {
                     Text(
                         text = row.title,
@@ -504,7 +509,7 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(row.items, key = { "${row.title}:${it.id}" }) { meta ->
+                        items(row.items.withIndex().toList(), key = { (itemIdx, meta) -> "${rowIdx}_${itemIdx}_${meta.id}" }) { (_, meta) ->
                             PosterCard(
                                 title = meta.name,
                                 posterUrl = meta.poster,

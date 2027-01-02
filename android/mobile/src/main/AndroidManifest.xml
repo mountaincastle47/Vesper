@@ -9,8 +9,6 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Updates itself from the GitHub releases (Updates.kt) -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Continue Watching on the Google TV home (WatchNext.kt) -->
-    <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
 
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -54,9 +52,15 @@
         <activity
             android:name="dev.vesper.SearchActivity"
             android:windowSoftInputMode="adjustResize" />
-        <activity android:name="dev.vesper.SettingsActivity" />
-        <activity android:name="dev.vesper.AddonsActivity" />
-        <activity android:name="dev.vesper.DetailsActivity" />
+        <activity
+            android:name="dev.vesper.SettingsActivity"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name="dev.vesper.AddonsActivity"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name="dev.vesper.DetailsActivity"
+            android:windowSoftInputMode="adjustResize" />
         <!-- See-through so the player under it (Change stream) is only paused, not stopped: a stopped player loses its
              picture until Play. -->
         <activity android:name="dev.vesper.StreamsActivity" android:theme="@style/Vesper.Over" />

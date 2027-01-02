@@ -132,7 +132,7 @@ import androidx.media3.ui.PlayerView
 import dev.vesper.ui.VesperColors
 import dev.vesper.ui.VesperTheme
 import dev.vesper.ui.formatDurationMs
-import dev.vesper.ui.initAlderNetworkAndCache
+import dev.vesper.ui.initVesperNetworkAndCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext

@@ -10,7 +10,7 @@ class TabsTest {
         assertEquals(listOf("discover", "shows", "movies", "library"), tabsFor(listOf("movie", "series")))
     }
 
-    @Test fun nothingSavedKeepsAldersOrder() {
+    @Test fun nothingSavedKeepsVespersOrder() {
         val available = listOf("shows", "movies", "type:trakt", "library")
         assertEquals(available, orderTabs(emptyList(), available))
     }

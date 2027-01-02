@@ -107,25 +107,39 @@ abstract class Screen : Activity() {
     /** The Stremio account of the profile in use. */
     val authKey: String? get() = Profiles.active(this)?.authKey
 
-    /** The Settings › Text and poster size this screen was built with; a different one rebuilds it (see onResume). */
+    /** The Settings › Text and poster size / OLED / language this screen was built with; a change rebuilds it (see onResume). */
     private var builtScale = 1f
+    private var builtOled = false
+    private var builtLang = ""
+
+    /** Screen base background color respecting OLED Pure Black mode. */
+    val bgColor: Int get() = if (Settings.oledMode(this)) Color.BLACK else BASE
 
     /**
      * Settings › Language › App language, for TVs without Android 13's per-app language page (it applies it itself),
-     * and Settings › Text and poster size: the screen's density grows, so text, posters, glass and spacing all grow
-     * together and keep the House Lights proportions (rows show fewer posters, each one bigger).
+     * and Settings › Text and poster size: density scales up to 1.35x so 1080p TV containers never clip or collapse
+     * negative at 150%–225%, while fontScale carries the remaining scale cleanly for crisp large typography.
      */
     override fun attachBaseContext(newBase: Context) {
         val config = android.content.res.Configuration(newBase.resources.configuration)
         var changed = false
+        builtLang = Settings.appLanguage(newBase)
+        builtOled = Settings.oledMode(newBase)
         if (android.os.Build.VERSION.SDK_INT < 33) {
-            val lang = Settings.appLanguage(newBase)
-            @Suppress("DEPRECATION") val locale = if (lang.isEmpty()) config.locale else java.util.Locale.forLanguageTag(lang)
+            @Suppress("DEPRECATION") val locale = if (builtLang.isEmpty()) config.locale else java.util.Locale.forLanguageTag(builtLang)
             java.util.Locale.setDefault(locale) // language names and dates follow it too
-            if (lang.isNotEmpty()) { config.setLocale(locale); changed = true }
+            if (builtLang.isNotEmpty()) { config.setLocale(locale); changed = true }
         }
         builtScale = Settings.uiScale(newBase)
-        if (builtScale != 1f) { config.densityDpi = (config.densityDpi * builtScale).toInt().coerceAtLeast(120); changed = true }
+        if (builtScale != 1f) {
+            val densityFactor = builtScale.coerceAtMost(1.35f)
+            val extraFontFactor = if (builtScale > 1.35f) builtScale / 1.35f else 1f
+            config.densityDpi = (config.densityDpi * densityFactor).toInt().coerceAtLeast(120)
+            if (extraFontFactor > 1f) {
+                config.fontScale = (config.fontScale * extraFontFactor).coerceAtMost(1.85f)
+            }
+            changed = true
+        }
         super.attachBaseContext(if (changed) newBase.createConfigurationContext(config) else newBase)
     }
 
@@ -135,7 +149,7 @@ abstract class Screen : Activity() {
         // Pictures load many at a time from a few hosts: keep enough connections open to reuse (Android keeps 5).
         System.setProperty("http.maxConnections", "16")
         // Disk cache for pictures (and anything else whose server allows caching), and last time's answers.
-        android.net.http.HttpResponseCache.install(java.io.File(cacheDir, "http"), 250L * 1024 * 1024)
+        runCatching { android.net.http.HttpResponseCache.install(java.io.File(cacheDir, "http"), 250L * 1024 * 1024) }
         Http.saved = java.io.File(cacheDir, "answers")
         Http.userAgent = "Vesper/${Updates.mine(this)} (Android ${android.os.Build.VERSION.RELEASE}; ${android.os.Build.MODEL})"
     }
@@ -176,7 +190,9 @@ abstract class Screen : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (Settings.uiScale(this) != builtScale) return recreate() // the size changed while this screen was behind
+        if (Settings.uiScale(this) != builtScale || Settings.oledMode(this) != builtOled || Settings.appLanguage(this) != builtLang) {
+            return recreate()
+        }
         val release = pendingInstall ?: return
         pendingInstall = null
         if (Updates.canInstall(this)) installUpdate(release)
@@ -590,11 +606,11 @@ abstract class Screen : Activity() {
     /** A hairline under a list row. */
     fun divider() = View(this).apply { setBackgroundColor(GLASS_EDGE) }
 
-    /** Alder's mark beside the serif "Vesper": top left of the picker and sign-in, and Settings › About. */
+    /** Vesper's mark beside the serif "Vesper": top left of the picker and sign-in, and Settings › About. */
     fun brand(size: Float = WORDMARK) = LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
         val mark = (size * 1.3f).toInt() // the mark's art fills about two thirds of its square
-        addView(ImageView(context).apply { setImageResource(R.drawable.ic_alder_mark) }, LinearLayout.LayoutParams(dp(mark), dp(mark)))
+        addView(ImageView(context).apply { setImageResource(R.drawable.ic_vesper_mark) }, LinearLayout.LayoutParams(dp(mark), dp(mark)))
         addView(text("Vesper", size, serif = true).onArt(), wrap().apply { marginStart = dp(4) })
     }
 
@@ -627,6 +643,7 @@ abstract class Screen : Activity() {
             textSize = BODY
             setSingleLine()
             setText(initial)
+            setSelection(initial.length)
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
             background = glass(8)
             setPadding(dp(12), dp(8), dp(12), dp(8))

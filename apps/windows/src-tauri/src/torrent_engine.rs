@@ -378,6 +378,103 @@ impl TorrentEngine {
         })
     }
 
+    pub async fn start_file(
+        &self,
+        file_path: &str,
+        file_idx: Option<usize>,
+        disable_p2p: bool,
+    ) -> Result<StartedTorrentStream, String> {
+        if disable_p2p {
+            return Err("P2P streaming is disabled in Vesper settings".to_string());
+        }
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return Err("Vesper is shutting down".to_string());
+        }
+        let bytes = tokio::fs::read(file_path)
+            .await
+            .map_err(|e| format!("failed to read .torrent file: {e}"))?;
+
+        self.stop_active().await;
+        let session = self.ensure_session().await?;
+        let port = self.ensure_http_server().await?;
+        let opts = AddTorrentOptions {
+            overwrite: true,
+            ..Default::default()
+        };
+        let add_resp = tokio::time::timeout(
+            METADATA_TIMEOUT,
+            session.add_torrent(AddTorrent::from_bytes(bytes), Some(opts)),
+        )
+        .await
+        .map_err(|_| "timed out loading .torrent file".to_string())?
+        .map_err(|e| format!("failed to add .torrent file: {e}"))?;
+
+        let (torrent_id, handle) = match add_resp {
+            librqbit::AddTorrentResponse::Added(id, h)
+            | librqbit::AddTorrentResponse::AlreadyManaged(id, h) => (id, h),
+            librqbit::AddTorrentResponse::ListOnly(_) => {
+                return Err("torrent opened in list-only mode unexpectedly".to_string());
+            }
+        };
+
+        if let Err(err) =
+            wait_for_metadata_bounded(handle.wait_until_initialized(), METADATA_TIMEOUT).await
+        {
+            let _ = session.delete(TorrentIdOrHash::Id(torrent_id), true).await;
+            return Err(err);
+        }
+
+        let files: Vec<(String, u64)> = match handle.with_metadata(|meta| {
+            meta.file_infos
+                .iter()
+                .map(|fi| (fi.relative_filename.to_string_lossy().into_owned(), fi.len))
+                .collect()
+        }) {
+            Ok(f) => f,
+            Err(e) => {
+                let _ = session.delete(TorrentIdOrHash::Id(torrent_id), true).await;
+                return Err(format!("failed to inspect torrent file list: {e}"));
+            }
+        };
+
+        let Some(chosen_idx) = select_video_file_idx(&files, file_idx) else {
+            let _ = session.delete(TorrentIdOrHash::Id(torrent_id), true).await;
+            return Err("torrent contains no playable files".to_string());
+        };
+        let (file_name, file_size) = files[chosen_idx].clone();
+
+        let mut only_files = HashSet::new();
+        only_files.insert(chosen_idx);
+        let _ = session.update_only_files(&handle, &only_files).await;
+
+        let token = format!("t{}", self.token_counter.fetch_add(1, Ordering::SeqCst));
+        let info_hash_hex = handle.info_hash().as_string();
+        let url = format!("http://127.0.0.1:{port}/stream/{token}");
+        let stream_cancel = CancellationToken::new();
+
+        {
+            let mut active_guard = self.active.write().await;
+            *active_guard = Some(ActiveStream {
+                token,
+                torrent_id,
+                info_hash: info_hash_hex.clone(),
+                file_idx: chosen_idx,
+                file_name: file_name.clone(),
+                file_size,
+                handle,
+                cancel: stream_cancel,
+            });
+        }
+
+        Ok(StartedTorrentStream {
+            url,
+            info_hash: info_hash_hex,
+            file_idx: chosen_idx,
+            file_name,
+            file_size,
+        })
+    }
+
     pub async fn stop_active(&self) {
         let prev = {
             let mut guard = self.active.write().await;
@@ -838,6 +935,16 @@ pub async fn start_torrent_stream(
     engine
         .start_stream(&info_hash, file_idx, trackers.as_deref().unwrap_or(&[]), disable_p2p)
         .await
+}
+
+#[tauri::command]
+pub async fn start_torrent_file(
+    file_path: String,
+    file_idx: Option<usize>,
+    disable_p2p: bool,
+    engine: tauri::State<'_, Arc<TorrentEngine>>,
+) -> Result<StartedTorrentStream, String> {
+    engine.start_file(&file_path, file_idx, disable_p2p).await
 }
 
 #[tauri::command]

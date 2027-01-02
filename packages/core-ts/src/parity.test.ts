@@ -10,6 +10,7 @@ import {
 } from "./ranking";
 import { validateTargetScript } from "./scriptValidation";
 import { compareSemver } from "./updater";
+import { isCamRelease, isSampleOrExtra } from "./streamsResolver";
 
 describe("@vesper/core cross-platform parity fixtures", () => {
   for (const tc of streamFixtures.cases) {
@@ -77,5 +78,12 @@ describe("@vesper/core cross-platform parity fixtures", () => {
     expect(compareSemver("v1.0.10", "1.0.2")).toBe(1);
     expect(compareSemver("1.0.0", "v1.0.0")).toBe(0);
     expect(compareSemver("0.9.9", "1.0.0")).toBe(-1);
+  });
+
+  it("does not misclassify .ts extension or movie titled Cam as CAM release", () => {
+    expect(isCamRelease("Slow.Horses.S01E01.1080p.WEB-DL.ts", "Slow Horses")).toBe(false);
+    expect(isCamRelease("Cam.2018.1080p.NF.WEB-DL.mkv", "Cam")).toBe(false);
+    expect(isCamRelease("Movie.2025.HDCAM.x264.mkv", "Some Movie")).toBe(true);
+    expect(isSampleOrExtra("Trailer.Park.Boys.S01E01.1080p.mkv", "Trailer Park Boys")).toBe(false);
   });
 });

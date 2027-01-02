@@ -12,6 +12,8 @@ const EN_STANDARD = {
 } as const;
 
 const EN_NOP2P = {
+  "sources.subtitle": "Direct HTTP/HTTPS streams ranked for LG webOS hardware decoders",
+  "sources.empty_p2p_hint": "No direct HTTP / Debrid streams were returned by your addons.",
   "settings.direct_only_title": "Direct HTTP/HTTPS Streams Only",
   "settings.direct_only_desc": "This edition ships without any peer-to-peer streaming engine or settings",
   "settings.direct_only_badge": "Direct Only",
@@ -30,6 +32,8 @@ const KO_STANDARD = {
 } as const;
 
 const KO_NOP2P = {
+  "sources.subtitle": "LG webOS 하드웨어 디코더에 최적화된 직접 HTTP/HTTPS 스트림 목록",
+  "sources.empty_p2p_hint": "설치된 애드온에서 직접 HTTP / 디브리드 스트림을 찾지 못했습니다.",
   "settings.direct_only_title": "직접 HTTP/HTTPS 스트림 전용",
   "settings.direct_only_desc": "이 버전은 안전한 시청을 위해 직접 스트림만 지원하며, 관련 설정이 아예 포함되지 않습니다",
   "settings.direct_only_badge": "직접 스트림 전용",

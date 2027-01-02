@@ -284,7 +284,7 @@ fun SettingsScreen(
             }
             SettingsActionCard(
                 icon = Icons.Rounded.Language,
-                title = "$strLanguageTitle / 언어",
+                title = strLanguageTitle,
                 subtitle = currentLangLabel,
                 onClick = {
                     val selectedKey = when {
@@ -293,7 +293,7 @@ fun SettingsScreen(
                         else -> ""
                     }
                     activeDialog = SettingChoiceSpec(
-                        title = "$strLanguageTitle / 언어",
+                        title = strLanguageTitle,
                         options = listOf(
                             "" to strLangSystem,
                             "en" to strLangEn,
@@ -435,57 +435,6 @@ fun SettingsScreen(
                         }
                     },
                 )
-            }
-        }
-
-        // Audio & Subtitles
-        item {
-            SettingsSectionTitle(stringResource(R.string.settings_sec_audio_sub))
-            SettingsGroupCard {
-                SettingValueRow(
-                    title = strPrefAudio,
-                    value = Languages.name(audioLang),
-                    onClick = {
-                        val langs = (listOf("ko", "en") + Languages.all).distinct().map { it to Languages.name(it) }
-                        activeDialog = SettingChoiceSpec(
-                            title = strPrefAudio,
-                            options = langs,
-                            current = audioLang,
-                        ) { v ->
-                            prefs.edit().putString(Settings.profileKey(context, "audioLang"), v as String).apply()
-                            refreshTick++
-                        }
-                    },
-                )
-                HorizontalDivider(color = VesperColors.Outline)
-                SettingValueRow(
-                    title = strDubPref,
-                    value = when (dubPref) {
-                        "original" -> strDubOriginal
-                        "mine" -> strDubMine
-                        else -> strNoPref
-                    },
-                    onClick = {
-                        activeDialog = SettingChoiceSpec(
-                            title = strDubPref,
-                            options = listOf("" to strNoPref, "original" to strDubOriginal, "mine" to strDubMine),
-                            current = dubPref,
-                        ) { v ->
-                            prefs.edit().putString(Settings.profileKey(context, "dub"), v as String).apply()
-                            refreshTick++
-                        }
-                    },
-                )
-                HorizontalDivider(color = VesperColors.Outline)
-                SettingSwitchRow(
-                    title = stringResource(R.string.player_clear_dialogue),
-                    subtitle = stringResource(R.string.settings_dialogue_desc),
-                    checked = clearDialogue,
-                    onCheckedChange = {
-                        Settings.setClearDialogue(context, it)
-                        refreshTick++
-                    },
-                )
                 HorizontalDivider(color = VesperColors.Outline)
                 SettingValueRow(
                     title = "Stream Picking Order",
@@ -595,6 +544,57 @@ fun SettingsScreen(
                             Settings.setAutoSkipOutroMode(context, v as String)
                             refreshTick++
                         }
+                    },
+                )
+            }
+        }
+
+        // Audio & Subtitles
+        item {
+            SettingsSectionTitle(stringResource(R.string.settings_sec_audio_sub))
+            SettingsGroupCard {
+                SettingValueRow(
+                    title = strPrefAudio,
+                    value = Languages.name(audioLang),
+                    onClick = {
+                        val langs = (listOf("ko", "en") + Languages.all).distinct().map { it to Languages.name(it) }
+                        activeDialog = SettingChoiceSpec(
+                            title = strPrefAudio,
+                            options = langs,
+                            current = audioLang,
+                        ) { v ->
+                            prefs.edit().putString(Settings.profileKey(context, "audioLang"), v as String).apply()
+                            refreshTick++
+                        }
+                    },
+                )
+                HorizontalDivider(color = VesperColors.Outline)
+                SettingValueRow(
+                    title = strDubPref,
+                    value = when (dubPref) {
+                        "original" -> strDubOriginal
+                        "mine" -> strDubMine
+                        else -> strNoPref
+                    },
+                    onClick = {
+                        activeDialog = SettingChoiceSpec(
+                            title = strDubPref,
+                            options = listOf("" to strNoPref, "original" to strDubOriginal, "mine" to strDubMine),
+                            current = dubPref,
+                        ) { v ->
+                            prefs.edit().putString(Settings.profileKey(context, "dub"), v as String).apply()
+                            refreshTick++
+                        }
+                    },
+                )
+                HorizontalDivider(color = VesperColors.Outline)
+                SettingSwitchRow(
+                    title = stringResource(R.string.player_clear_dialogue),
+                    subtitle = stringResource(R.string.settings_dialogue_desc),
+                    checked = clearDialogue,
+                    onCheckedChange = {
+                        Settings.setClearDialogue(context, it)
+                        refreshTick++
                     },
                 )
                 HorizontalDivider(color = VesperColors.Outline)
@@ -837,7 +837,8 @@ fun SettingsScreen(
                         scope.launch {
                             val release = withContext(Dispatchers.IO) { Updates.latest(context) }
                             checkingUpdate = false
-                            val msg = if (release != null && release.apk.isNotEmpty()) {
+                            val currentVer = Updates.mine(context)
+                            val msg = if (release != null && release.apk.isNotEmpty() && dev.vesper.newerVersion(release.version, currentVer)) {
                                 context.getString(R.string.settings_update_available, release.version)
                             } else {
                                 context.getString(R.string.settings_up_to_date)

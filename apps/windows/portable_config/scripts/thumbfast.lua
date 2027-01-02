@@ -293,8 +293,6 @@ if os_name == "windows" then
         if expanded_local and expanded_local ~= "" then
             table.insert(candidates, expanded_local)
         end
-        table.insert(candidates, "C:/Stremio Kai/portable_config/mpv/mpv.exe")
-        table.insert(candidates, "C:/Stremio-Kai/portable_config/mpv/mpv.exe")
         table.insert(candidates, "C:/mpv/mpv.exe")
 
         for _, candidate in ipairs(candidates) do

@@ -642,6 +642,17 @@ export function applyScaleToCues(cues: SubtitleCue[], scale: number): SubtitleCu
   });
 }
 
+const SDH_STRIP_RE = /(\[[^\]]*\]|\([^)]*\)|[♪♫]+)/g;
+
+export function isSdhCueText(raw: string): boolean {
+  if (!raw || !raw.trim()) return false;
+  const cleaned = raw
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\{[^}]*\}/g, " ")
+    .replace(SDH_STRIP_RE, " ");
+  return !/[A-Za-z0-9\u00C0-\u024F\u0400-\u04FF\u0600-\u06FF\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/.test(cleaned);
+}
+
 export function extractEmbeddedTrackCues(track: TextTrack | null | undefined): SubtitleCue[] {
   if (!track || !track.cues || track.cues.length === 0) return [];
   const out: SubtitleCue[] = [];
@@ -1269,6 +1280,15 @@ export class LiveWebOsCueSyncer {
 
     const runner = evals.slice(1).find((e) => Math.abs(e.d - top.d) >= 2.2);
     const second = runner ? runner.sc : 0;
+    // Zero-bias guard: when offset=0 already aligns strongly on initial lock, stay at 0.0s.
+    if (!isScaled && (this.appliedOffset === null || this.appliedOffset === 0) && Math.abs(top.d) >= 0.15) {
+      const zeroR = evalCand(0);
+      if (zeroR.sc >= 0.45 && zeroR.sc >= top.sc - 0.12) {
+        top.d = 0;
+        top.sc = zeroR.sc;
+        top.f1 = zeroR.f1;
+      }
+    }
     const ratio = top.sc / Math.max(second, 0.05);
     const margin = top.sc - second;
     const agreesPrev =
@@ -1279,12 +1299,16 @@ export class LiveWebOsCueSyncer {
     return { d: top.d, sc: top.sc, f1: top.f1, ratio, margin, agreesPrev };
   }
 
+  private relockCand: { d: number; count: number; startT: number } | null = null;
+
   onEmbeddedCue(
     startSec: number,
-    endSec: number
+    endSec: number,
+    cueText?: string
   ): { offsetSec: number; scale: number; score: number; cues: number } | null {
     if (this.locked || this.extCues.length < 5) return null;
     if (!Number.isFinite(startSec) || startSec < 0) return null;
+    if (cueText && isSdhCueText(cueText)) return null;
     const end = Number.isFinite(endSec) && endSec > startSec + 0.08 ? endSec : startSec + 1.8;
     if (end - startSec > 25) return null;
 
@@ -1294,6 +1318,7 @@ export class LiveWebOsCueSyncer {
       if (startSec < last - 2 || startSec > last + 45) {
         this.obs = [];
         this.prevTop = null;
+        this.relockCand = null;
       }
     }
     this.obs.push({ s: startSec, e: end });
@@ -1302,7 +1327,7 @@ export class LiveWebOsCueSyncer {
     const n = this.obs.length;
     if (n < 2) return null;
     const span = this.obs[n - 1].e - this.obs[0].s;
-    if ((n === 2 && span < 2.2) || (n === 3 && span < 3.5) || (n >= 4 && span < 4.8)) return null;
+    if ((n === 2 && span < 3.5) || (n === 3 && span < 3.5) || (n >= 4 && span < 4.8)) return null;
 
     const searchWin = n === 2 ? 180 : 360;
     let bestScale = 1.0;
@@ -1318,7 +1343,7 @@ export class LiveWebOsCueSyncer {
           (n >= 9 && top.f1 >= 0.46 && top.sc >= 0.46 && top.ratio >= 1.16 && top.margin >= 0.075);
       } else {
         ok =
-          (n === 2 && top.f1 >= 0.74 && top.sc >= 0.76 && top.ratio >= 1.48 && top.margin >= 0.2) ||
+          (n === 2 && span >= 3.5 && top.f1 >= 0.82 && top.sc >= 0.84 && top.ratio >= 1.65 && top.margin >= 0.25) ||
           (n === 3 &&
             ((top.agreesPrev && top.f1 >= 0.56 && top.sc >= 0.58 && top.ratio >= 1.15 && top.margin >= 0.08) ||
               (top.f1 >= 0.62 && top.sc >= 0.64 && top.ratio >= 1.32 && top.margin >= 0.14))) ||
@@ -1329,22 +1354,22 @@ export class LiveWebOsCueSyncer {
       }
     }
 
-    // PAL <-> NTSC framerate drift fallback at >= 6 cues
-    if (!ok && n >= 6 && span >= 12) {
+    // Option A PAL <-> NTSC discrete framerate comparison at >= 6 cues when 1.0x score < 0.72
+    if ((!ok || (top && top.sc < 0.72)) && n >= 6 && span >= 14) {
       const candidates = [25.0 / 23.976, 23.976 / 25.0, 25.0 / 24.0, 24.0 / 25.0];
       let bestScaled: ReturnType<LiveWebOsCueSyncer["solveAtScale"]> = null;
       let bestScaledFactor = 1.0;
       for (let si = 0; si < candidates.length; si++) {
         const sc = candidates[si];
         const r = this.solveAtScale(sc, 360);
-        if (r && r.f1 >= 0.62 && r.sc >= 0.6 && r.ratio >= 1.3 && r.margin >= 0.12) {
+        if (r && r.f1 >= 0.65 && r.sc >= 0.62 && r.ratio >= 1.35 && r.margin >= 0.13) {
           if (!bestScaled || r.sc > bestScaled.sc) {
             bestScaled = r;
             bestScaledFactor = sc;
           }
         }
       }
-      if (bestScaled) {
+      if (bestScaled && (!ok || !top || bestScaled.sc >= top.sc + 0.08)) {
         top = bestScaled;
         bestScale = bestScaledFactor;
         ok = true;
@@ -1353,10 +1378,29 @@ export class LiveWebOsCueSyncer {
 
     if (!ok || !top) return null;
 
-    const nextOff = Math.abs(top.d) >= 0.08 ? Math.round(top.d * 100) / 100 : 0;
+    const nextOff = Math.abs(top.d) >= 0.15 ? Math.round(top.d * 100) / 100 : 0;
     const isProv = n === 2;
     const prevApplied = this.appliedOffset;
     const scaleChanged = Math.abs(bestScale - this.scale) > 0.005;
+
+    // Healthy-offset immunity + multi-cue confirmation for mid-stream re-locks once non-provisionally locked
+    if (prevApplied !== null && !this.provisional) {
+      if (!scaleChanged) {
+        if (Math.abs(nextOff - prevApplied) < 1.0 || n < 5 || top.sc < 0.62 || top.f1 < 0.56) {
+          return null;
+        }
+        const latestT = this.obs[n - 1].s;
+        if (this.relockCand && Math.abs(nextOff - this.relockCand.d) <= 0.55) {
+          this.relockCand.count += 1;
+        } else {
+          this.relockCand = { d: nextOff, count: 1, startT: latestT };
+        }
+        if (this.relockCand.count < 3 || latestT - this.relockCand.startT < 10.0) {
+          return null;
+        }
+        this.relockCand = null;
+      }
+    }
 
     if (n >= 8 && !isProv) {
       this.locked = true;
@@ -1365,7 +1409,7 @@ export class LiveWebOsCueSyncer {
     if (
       prevApplied !== null &&
       !scaleChanged &&
-      Math.abs(nextOff - prevApplied) < 0.06 &&
+      Math.abs(nextOff - prevApplied) < 0.15 &&
       !(this.provisional && !isProv)
     ) {
       return null;
@@ -1387,6 +1431,7 @@ export class LiveWebOsCueSyncer {
 export class LiveWebOsAudioVadSyncer {
   private extCues: SubtitleCue[] = [];
   private samples: Array<{ t: number; db: number }> = [];
+  private sampleCounter = 0;
   private lastCand: { d: number; t: number } | null = null;
   private lockedR = -1;
   public locked = false;
@@ -1399,12 +1444,14 @@ export class LiveWebOsAudioVadSyncer {
   private static readonly MAX_SAMPLES = 600; // 30s @ 20Hz
 
   loadExternal(cues: SubtitleCue[]) {
-    this.extCues = cues.slice().sort((a, b) => a.start - b.start);
+    const nonSdh = cues.filter((c) => !isSdhCueText(c.text));
+    this.extCues = (nonSdh.length >= 10 ? nonSdh : cues).slice().sort((a, b) => a.start - b.start);
     this.reset();
   }
 
   reset() {
     this.samples = [];
+    this.sampleCounter = 0;
     this.lastCand = null;
     this.lockedR = -1;
     this.locked = false;
@@ -1414,6 +1461,7 @@ export class LiveWebOsAudioVadSyncer {
 
   onSeek() {
     this.samples = [];
+    this.sampleCounter = 0;
     this.lastCand = null;
   }
 
@@ -1425,16 +1473,23 @@ export class LiveWebOsAudioVadSyncer {
       const prev = this.samples[this.samples.length - 1].t;
       if (posSec < prev - 0.5 || posSec > prev + 3.0) {
         this.samples = [];
+        this.sampleCounter = 0;
         this.lastCand = null;
         return null;
       }
     }
     this.samples.push({ t: posSec, db });
+    this.sampleCounter++;
     if (this.samples.length > LiveWebOsAudioVadSyncer.MAX_SAMPLES) {
       this.samples.shift();
     }
+    // Hard 90-second cap so Audio-VAD stops consuming CPU if dialogue never locks.
+    if (this.sampleCounter > 1800) {
+      this.locked = true;
+      return null;
+    }
     const n = this.samples.length;
-    if (n < LiveWebOsAudioVadSyncer.MIN_SAMPLES || n % 10 !== 0) return null;
+    if (n < LiveWebOsAudioVadSyncer.MIN_SAMPLES || this.sampleCounter % 20 !== 0) return null;
 
     const t0 = this.samples[0].t;
     const t1 = this.samples[n - 1].t;
@@ -1592,7 +1647,7 @@ export class LiveWebOsAudioVadSyncer {
     const zeroR = corrAtLag(0);
     const margin = bestR - Math.max(secondR, 0);
     let bestOffset = subLag * step;
-    if (zeroR >= bestR - 0.08 && zeroR >= 0.35) {
+    if (zeroR >= bestR - 0.10 && zeroR >= 0.32) {
       bestOffset = 0;
       bestR = zeroR;
     }
@@ -1618,14 +1673,9 @@ export class LiveWebOsAudioVadSyncer {
     }
     if (!strong && !confirmed) return null;
 
-    const isFinal = n >= 440 || (bestR >= 0.58 && margin >= 0.16);
-    const shouldUpdate =
-      this.appliedOffset === null ||
-      (bestR >= this.lockedR + 0.12 && Math.abs(bestOffset - this.appliedOffset) >= 0.25);
-    if (isFinal) this.locked = true;
-    if (!shouldUpdate) return null;
-
-    const finalOff = Math.abs(bestOffset) >= 0.08 ? Math.round(bestOffset * 100) / 100 : 0;
+    // Lock once cleanly and stop refining to prevent mid-stream false shifts.
+    this.locked = true;
+    const finalOff = Math.abs(bestOffset) >= 0.15 ? Math.round(bestOffset * 100) / 100 : 0;
     this.appliedOffset = finalOff;
     this.offsetSec = finalOff;
     this.lockedR = bestR;
@@ -1635,25 +1685,23 @@ export class LiveWebOsAudioVadSyncer {
 
 /**
  * Given up to 3 candidate original-language subtitle cue lists, pick a canonical
- * reference track by checking pairwise agreement (|offset| <= 0.40s, confidence >= 0.45).
- * Returns `{ cues, consensus }` where `consensus: false` tells the caller to use a stricter
- * correlation threshold against the target subtitle.
+ * reference track ONLY when >= 2 independent references agree (|offset| <= 0.45s, confidence >= 0.45).
+ * Never trusts a single unverified addon file.
  */
 export function resolveConsensusReferenceCues(
   candidateCueLists: SubtitleCue[][]
 ): { cues: SubtitleCue[]; consensus: boolean } | null {
   const valid = candidateCueLists.filter((list) => list.length >= 8);
-  if (valid.length === 0) return null;
-  if (valid.length === 1) return { cues: valid[0], consensus: false };
+  if (valid.length < 2) return null;
 
   for (let i = 0; i < valid.length; i++) {
     for (let j = i + 1; j < valid.length; j++) {
       const pair = computeSubtitleOffset(valid[i], valid[j], 30);
-      if (pair.confidence >= 0.45 && Math.abs(pair.offsetSec) <= 0.40) {
+      if (pair.confidence >= 0.45 && Math.abs(pair.offsetSec) <= 0.45) {
         const chosen = valid[i].length >= valid[j].length ? valid[i] : valid[j];
         return { cues: chosen, consensus: true };
       }
     }
   }
-  return { cues: valid[0], consensus: false };
+  return null;
 }

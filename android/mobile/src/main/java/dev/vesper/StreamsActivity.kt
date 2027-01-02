@@ -13,7 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.vesper.ui.VesperTheme
 import dev.vesper.ui.StreamPickerSheet
-import dev.vesper.ui.initAlderNetworkAndCache
+import dev.vesper.ui.initVesperNetworkAndCache
 import dev.vesper.ui.setupEdgeToEdgeDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -27,7 +27,7 @@ class StreamsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setupEdgeToEdgeDark()
-        initAlderNetworkAndCache(this)
+        initVesperNetworkAndCache(this)
 
         val key = Profiles.active(this)?.authKey ?: return finish()
         val type = intent.getStringExtra("type") ?: "movie"

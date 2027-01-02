@@ -86,7 +86,7 @@ import dev.vesper.ui.VesperTheme
 import dev.vesper.ui.PosterCard
 import dev.vesper.ui.RatingChip
 import dev.vesper.ui.StreamPickerSheet
-import dev.vesper.ui.initAlderNetworkAndCache
+import dev.vesper.ui.initVesperNetworkAndCache
 import dev.vesper.ui.setupEdgeToEdgeDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -98,7 +98,7 @@ class DetailsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setupEdgeToEdgeDark()
-        initAlderNetworkAndCache(this)
+        initVesperNetworkAndCache(this)
 
         val key = Profiles.active(this)?.authKey ?: return finish()
         val type = intent.getStringExtra("type") ?: "movie"
@@ -298,12 +298,16 @@ private fun DetailsScreen(
     val blurThumbnails = remember { Settings.blurThumbnails(context) }
     val watchedIds = remember(libraryItem, videos) { Library.watched(libraryItem, videos) }
 
-    Box(
+    val isLandscape = androidx.compose.ui.platform.LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
+    Surface(
+        color = VesperColors.Base,
+        contentColor = VesperColors.TextPrimary,
         modifier = Modifier
             .fillMaxSize()
-            .background(VesperColors.Base)
             .navigationBarsPadding(),
     ) {
+        Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 32.dp),
@@ -313,7 +317,7 @@ private fun DetailsScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp),
+                        .height(if (isLandscape) 220.dp else 340.dp),
                 ) {
                     if (!backdropUrl.isNullOrBlank()) {
                         AsyncImage(
@@ -541,6 +545,7 @@ private fun DetailsScreen(
                         Text(
                             text = stringResource(R.string.action_episodes),
                             style = MaterialTheme.typography.titleLarge,
+                            color = VesperColors.TextPrimary,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                         LazyRow(
@@ -643,6 +648,7 @@ private fun DetailsScreen(
                                 Text(
                                     text = "${ep.episode}. ${ep.title.ifBlank { "Episode ${ep.episode}" }}",
                                     style = MaterialTheme.typography.titleSmall,
+                                    color = VesperColors.TextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -680,6 +686,7 @@ private fun DetailsScreen(
                     Text(
                         text = stringResource(R.string.details_cast_crew),
                         style = MaterialTheme.typography.titleLarge,
+                        color = VesperColors.TextPrimary,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                     LazyRow(
@@ -697,14 +704,20 @@ private fun DetailsScreen(
                                         loadingFilmography = true
                                         scope.launch {
                                             val credits = withContext(Dispatchers.IO) {
-                                                val titles = Tmdb.personCredits(member.tmdbId, member.name, member.isDirector)
-                                                if (titles.isEmpty()) emptyList()
-                                                else {
-                                                    val addons = Stremio.addons(authKey)
-                                                    addons.firstNotNullOfOrNull { a ->
-                                                        runCatching { a.search(member.name) }.getOrNull()?.takeIf { it.isNotEmpty() }
-                                                            ?.filter { it.name.lowercase() in titles }
-                                                    }.orEmpty()
+                                                try {
+                                                    val titles = Tmdb.personCredits(member.tmdbId, member.name, member.isDirector)
+                                                    if (titles.isEmpty()) emptyList()
+                                                    else {
+                                                        val addons = Stremio.addons(authKey)
+                                                        addons.firstNotNullOfOrNull { a ->
+                                                            runCatching { a.search(member.name) }.getOrNull()?.takeIf { it.isNotEmpty() }
+                                                                ?.filter { it.name.lowercase() in titles }
+                                                        }.orEmpty()
+                                                    }
+                                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                                    throw e
+                                                } catch (_: Throwable) {
+                                                    emptyList()
                                                 }
                                             }
                                             loadingFilmography = false
@@ -739,6 +752,7 @@ private fun DetailsScreen(
                                 Text(
                                     text = member.name,
                                     style = MaterialTheme.typography.labelMedium,
+                                    color = VesperColors.TextPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -765,6 +779,7 @@ private fun DetailsScreen(
                     Text(
                         text = stringResource(R.string.details_more_like_this),
                         style = MaterialTheme.typography.titleLarge,
+                        color = VesperColors.TextPrimary,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                     LazyRow(
@@ -793,6 +808,7 @@ private fun DetailsScreen(
                     }
                 }
             }
+        }
         }
     }
 

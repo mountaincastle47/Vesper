@@ -74,7 +74,7 @@ local virtual_category_names = {
     recap   = "Recap",
 }
 
--- Path to python.exe: navigate from notify_skip/ up 3 dirs to Stremio Kai root.
+-- Path to python.exe: navigate from notify_skip/ up 3 dirs to Vesper portable root.
 -- Normalize backslashes first since Windows paths mix separators.
 local normalized_script_dir = script_dir:gsub("\\", "/")
 local stremio_root = normalized_script_dir:match("(.+/)[^/]+/[^/]+/[^/]+/$") or normalized_script_dir

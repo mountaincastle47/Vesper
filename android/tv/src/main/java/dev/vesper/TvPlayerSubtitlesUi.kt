@@ -291,7 +291,7 @@ internal fun PlayerActivity.setSubtitleDelay(newDelay: Long) {
     }
 }
 
-internal fun PlayerActivity.activateExternalSubtitle(sub: Subtitle, content: String) {
+internal fun PlayerActivity.activateExternalSubtitle(sub: Subtitle, content: String, preSynced: Boolean = false) {
     chosenSub = sub
     activeEmbCueStartMs = -1L
     activeEmbCueText = ""
@@ -304,7 +304,8 @@ internal fun PlayerActivity.activateExternalSubtitle(sub: Subtitle, content: Str
     vadAnchorPosMs = -1L
     vadLastElapsedMs = -1L
     val cacheKey = "${currentSource?.stream?.url ?: videoId}|${sub.url}"
-    liveAutoSyncer.loadExternal(content, cacheKey = cacheKey, curPosMs = pos)
+    val isHashMatched = sub.matchType.equals("h", ignoreCase = true)
+    liveAutoSyncer.loadExternal(content, cacheKey = cacheKey, curPosMs = pos, preSynced = preSynced || isHashMatched)
     if (!liveAutoSyncer.hasExternalSub) return
     view.subtitleView?.visibility = View.GONE
     externalSubView.setStyle(CaptionStyleCompat(Settings.subtitleColor(this),

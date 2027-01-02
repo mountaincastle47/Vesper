@@ -1,11 +1,33 @@
 import { TtlCache } from "./cache";
 import { fetchJson } from "./httpClient";
 import { findWorldLang, parseLangPrefs } from "./languages";
+import { episodeAccuracyForText } from "./ranking";
 import type { AddonSubtitle, MetaDetail, MetaPreview, RawStream, StremioAddon, VideoEpisode } from "./types";
 
 const catalogCache = new TtlCache<MetaPreview[]>(5 * 60_000, 120);
 const metaCache = new TtlCache<MetaDetail | null>(10 * 60_000, 150);
 const streamCache = new TtlCache<Array<{ addonName: string; stream: RawStream }>>(2 * 60_000, 80);
+
+export class StremioApiError extends Error {
+  readonly code?: number;
+  readonly isAuthError: boolean;
+  constructor(message: string, code?: number) {
+    super(message);
+    this.name = "StremioApiError";
+    this.code = code;
+    this.isAuthError =
+      code === 1 ||
+      code === 401 ||
+      code === 403 ||
+      /invalid auth|authkey|unauthorized|expired/i.test(message);
+  }
+}
+
+export function clearStremioCaches(): void {
+  catalogCache.clear();
+  metaCache.clear();
+  streamCache.clear();
+}
 
 const STREMIO_API = "https://api.strem.io/api/";
 const STREMIO_LINK = "https://link.stremio.com/api/v2/";
@@ -69,7 +91,7 @@ export async function getAddons(authKey: string): Promise<StremioAddon[]> {
       update: true,
     }),
   });
-  if (json.error) throw new Error(json.error.message || "Failed to fetch addons");
+  if (json.error) throw new StremioApiError(json.error.message || "Failed to fetch addons", json.error.code);
   return (json.result?.addons ?? []) as StremioAddon[];
 }
 
@@ -87,15 +109,31 @@ export async function setAddons(
       addons,
     }),
   });
-  if (json.error) throw new Error(json.error.message || "Failed to save addons");
+  if (json.error) throw new StremioApiError(json.error.message || "Failed to save addons", json.error.code);
 }
 
 export async function fetchAddonManifest(transportUrl: string): Promise<StremioAddon> {
-  const normalized = transportUrl.trim().replace(/^stremio:\/\//i, "https://");
+  const trimmed = transportUrl.trim();
+  if (!trimmed) throw new Error("Addon URL is required");
+  const normalized = trimmed.replace(/^stremio:\/\//i, "https://");
+  if (!/^https?:\/\/\S+/i.test(normalized)) {
+    throw new Error("Invalid addon URL — must start with https://, http://, or stremio://");
+  }
   const manifestUrl = normalized.endsWith("/manifest.json")
     ? normalized
     : `${normalized.replace(/\/+$/, "")}/manifest.json`;
   const manifest = await fetchJson<any>(manifestUrl, { timeoutMs: 8000 });
+  if (
+    !manifest ||
+    typeof manifest !== "object" ||
+    typeof manifest.id !== "string" ||
+    !manifest.id.trim() ||
+    typeof manifest.name !== "string" ||
+    !manifest.name.trim() ||
+    !Array.isArray(manifest.resources)
+  ) {
+    throw new Error("Invalid Stremio addon manifest (missing id, name, or resources)");
+  }
   return {
     transportUrl: manifestUrl,
     manifest,
@@ -114,7 +152,7 @@ export async function getLibrary(authKey: string): Promise<any[]> {
       all: true,
     }),
   });
-  if (json.error) throw new Error(json.error.message || "Failed to load library");
+  if (json.error) throw new StremioApiError(json.error.message || "Failed to load library", json.error.code);
   return Array.isArray(json.result) ? json.result : [];
 }
 
@@ -123,7 +161,7 @@ export async function saveLibraryItems(
   items: Record<string, any>[]
 ): Promise<void> {
   if (!authKey || items.length === 0) return;
-  await fetchJson<any>(`${STREMIO_API}datastorePut`, {
+  const json = await fetchJson<any>(`${STREMIO_API}datastorePut`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -133,6 +171,9 @@ export async function saveLibraryItems(
       changes: items,
     }),
   });
+  if (json?.error) {
+    throw new StremioApiError(json.error.message || "Failed to save library", json.error.code);
+  }
 }
 
 export async function saveLibraryItem(
@@ -180,7 +221,7 @@ export function addonSupportsResource(
     } else if (r.name === resourceName) {
       const types = r.types && r.types.length > 0 ? r.types : addon.manifest.types;
       const typeOk = !type || !types || types.length === 0 || types.includes(type);
-      const prefixes = r.idPrefixes;
+      const prefixes = r.idPrefixes !== undefined ? r.idPrefixes : addon.manifest.idPrefixes;
       const prefixOk =
         !id ||
         !prefixes ||
@@ -248,6 +289,43 @@ export async function fetchMeta(
   );
 }
 
+export interface FetchStreamsDetailedResult {
+  streams: Array<{ addonName: string; stream: RawStream }>;
+  failedAddons: string[];
+  totalAddons: number;
+  allFailed: boolean;
+}
+
+export async function fetchStreamsDetailed(
+  addons: StremioAddon[],
+  type: string,
+  id: string
+): Promise<FetchStreamsDetailedResult> {
+  const streamAddons = addons.filter((a) => addonSupportsResource(a, "stream", type, id));
+  const results = await Promise.allSettled(
+    streamAddons.map(async (addon) => {
+      const url = `${addonBase(addon.transportUrl)}/stream/${encodeURIComponent(type)}/${encodeStremioId(id)}.json`;
+      const json = await fetchJson<{ streams?: RawStream[] }>(url, { timeoutMs: 25000 });
+      return (json.streams ?? []).map((stream) => ({
+        addonName: addon.manifest.name,
+        stream,
+      }));
+    })
+  );
+  const streams: Array<{ addonName: string; stream: RawStream }> = [];
+  const failedAddons: string[] = [];
+  results.forEach((r, idx) => {
+    if (r.status === "fulfilled") streams.push(...r.value);
+    else failedAddons.push(streamAddons[idx]?.manifest?.name || "Addon");
+  });
+  return {
+    streams,
+    failedAddons,
+    totalAddons: streamAddons.length,
+    allFailed: streamAddons.length > 0 && failedAddons.length === streamAddons.length,
+  };
+}
+
 export async function fetchStreams(
   addons: StremioAddon[],
   type: string,
@@ -258,21 +336,8 @@ export async function fetchStreams(
   return streamCache.getOrFetch(
     cacheKey,
     async () => {
-      const results = await Promise.allSettled(
-        streamAddons.map(async (addon) => {
-          const url = `${addonBase(addon.transportUrl)}/stream/${encodeURIComponent(type)}/${encodeStremioId(id)}.json`;
-          const json = await fetchJson<{ streams?: RawStream[] }>(url, { timeoutMs: 25000 });
-          return (json.streams ?? []).map((stream) => ({
-            addonName: addon.manifest.name,
-            stream,
-          }));
-        })
-      );
-      const out: Array<{ addonName: string; stream: RawStream }> = [];
-      for (const r of results) {
-        if (r.status === "fulfilled") out.push(...r.value);
-      }
-      return out;
+      const res = await fetchStreamsDetailed(addons, type, id);
+      return res.streams;
     },
     undefined,
     (streams) => streams.length > 0
@@ -867,25 +932,9 @@ export function scoreSubtitleCandidate(
   }
 
   if (ctx.videoId && ctx.videoId.includes(":")) {
-    const parts = ctx.videoId.split(":");
-    const s = parseInt(parts[parts.length - 2], 10);
-    const e = parseInt(parts[parts.length - 1], 10);
-    if (!Number.isNaN(s) && !Number.isNaN(e)) {
-      const epMatch = subText.match(/s(\d{1,3})[\s._-]*e(\d{1,4})/i) || subText.match(/\b(\d{1,2})x(\d{1,4})\b/i);
-      if (epMatch) {
-        const subS = parseInt(epMatch[1], 10);
-        const subE = parseInt(epMatch[2], 10);
-        score += subS === s && subE === e ? 200 : -10_000;
-      } else {
-        const seasonMatch = subText.match(/\b(?:season[\s._-]*(\d{1,2})|s(\d{2}))\b/i);
-        if (seasonMatch) {
-          const subS = parseInt(seasonMatch[1] || seasonMatch[2], 10);
-          if (!Number.isNaN(subS) && subS !== s) {
-            score -= 10_000;
-          }
-        }
-      }
-    }
+    const epAcc = episodeAccuracyForText(subText, ctx.videoId);
+    if (epAcc === 2) score += 200;
+    else if (epAcc === 0) score -= 10_000;
   }
 
   if (ctx.videoFps && ctx.videoFps > 0 && sub.fpsMilli && sub.fpsMilli > 0) {
@@ -981,9 +1030,8 @@ export function pickBestReferenceSubtitle(
     if (matchKnownReleaseGroup(subText) !== streamGrp || matchKnownSourceToken(subText) !== streamSrc) {
       continue;
     }
-    if (expectedS !== null && expectedE !== null) {
-      const epMatch = subText.match(/s(\d{1,2})e(\d{1,2})/i);
-      if (epMatch && (parseInt(epMatch[1], 10) !== expectedS || parseInt(epMatch[2], 10) !== expectedE)) {
+    if (ctx.videoId && ctx.videoId.includes(":")) {
+      if (episodeAccuracyForText(subText, ctx.videoId) === 0) {
         continue;
       }
     }

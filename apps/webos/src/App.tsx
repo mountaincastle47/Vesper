@@ -1,4 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { clearMetadataCaches } from "@vesper/core/metadata";
+import { clearStremioCaches } from "@vesper/core/stremio";
+import { ConfirmModal } from "@vesper/ui/components/ConfirmModal";
 import { TopBar, type NavTab } from "./components/TopBar";
 import { ProfilePicker } from "./components/ProfilePicker";
 import { SourcesModal } from "./components/SourcesModal";
@@ -7,9 +10,9 @@ import { useWebOsLibrary } from "./hooks/useWebOsLibrary";
 import type { SourcesModalState } from "./hooks/webosTypes";
 import { AddonsPage } from "./pages/AddonsPage";
 import { DetailsPage } from "./pages/DetailsPage";
-import { DiscoverPage } from "./pages/DiscoverPage";
+import { DiscoverPage, type DiscoverState } from "./pages/DiscoverPage";
 import { HomePage } from "./pages/HomePage";
-import { LibraryPage } from "./pages/LibraryPage";
+import { LibraryPage, type LibraryState } from "./pages/LibraryPage";
 import { SearchPage, type SearchState } from "./pages/SearchPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { platformBack } from "./services/http";
@@ -34,16 +37,35 @@ export const App: React.FC = () => {
   const [activeProfile, setActiveProfile] = useState<Profile | null>(() => {
     const list = loadProfiles();
     const savedId = getActiveProfileId();
-    return list.find((p) => p.id === savedId) ?? (list.length === 1 && !list[0].pinHash ? list[0] : null);
+    const saved = list.find((p) => p.id === savedId);
+    if (saved && !saved.pinHash) return saved;
+    if (list.length === 1 && !list[0].pinHash) return list[0];
+    return null;
   });
 
   const [tab, setTab] = useState<NavTab>("home");
   const [selectedItem, setSelectedItem] = useState<MetaPreview | null>(null);
   const [continueMenuItem, setContinueMenuItem] = useState<MetaPreview | null>(null);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
   const [searchState, setSearchState] = useState<SearchState>({
     query: "",
     results: [],
     typeFilter: "all",
+  });
+  const [discoverState, setDiscoverState] = useState<DiscoverState>({
+    mediaType: "movie",
+    selectedKey: "",
+    genre: "",
+    items: [],
+    skip: 0,
+    hasMore: false,
+  });
+  const [libraryState, setLibraryState] = useState<LibraryState>({
+    typeFilter: "all",
+    genreFilter: "all",
+    decadeFilter: "all",
+    sortBy: "recent",
+    query: "",
   });
   const [sourcesModal, setSourcesModal] = useState<SourcesModalState | null>(null);
   const [playerActive, setPlayerActive] = useState(false);
@@ -103,6 +125,9 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     setSearchState({ query: "", results: [], typeFilter: "all" });
+    setSelectedItem(null);
+    clearStremioCaches();
+    clearMetadataCaches();
   }, [activeProfile?.id]);
 
   useEffect(() => {
@@ -126,7 +151,12 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     return installGlobalTvNav(() => {
+      if (!activeProfile) return false;
       if (playerActiveRef.current) return false;
+      if (exitConfirmOpen) {
+        setExitConfirmOpen(false);
+        return true;
+      }
       if (sourcesModal) {
         setSourcesModal(null);
         return true;
@@ -160,10 +190,10 @@ export const App: React.FC = () => {
           return true;
         }
       }
-      if (platformBack()) return true;
-      return false;
+      setExitConfirmOpen(true);
+      return true;
     });
-  }, [sourcesModal, continueMenuItem, selectedItem, tab]);
+  }, [activeProfile, exitConfirmOpen, sourcesModal, continueMenuItem, selectedItem, tab]);
 
   const handleUpdateSettings = useCallback(
     (patch: Partial<ProfileSettings>) => {
@@ -404,6 +434,8 @@ export const App: React.FC = () => {
                   hideRatings={hideRatings}
                   posterRatings={activeProfile.settings.posterRatings !== false}
                   rpdbApiKey={activeProfile.settings.rpdbApiKey}
+                  state={discoverState}
+                  onChangeState={setDiscoverState}
                   onOpenDetails={setSelectedItem}
                   onPlayNow={(item) => void openPlayOrSources(item, item.id, false, undefined, 0)}
                 />
@@ -425,6 +457,8 @@ export const App: React.FC = () => {
                   hideRatings={hideRatings}
                   posterRatings={activeProfile.settings.posterRatings !== false}
                   rpdbApiKey={activeProfile.settings.rpdbApiKey}
+                  state={libraryState}
+                  onChangeState={setLibraryState}
                   onOpenDetails={setSelectedItem}
                   onPlayNow={(item) => void openPlayOrSources(item, item.id, false, undefined, 0)}
                 />
@@ -432,6 +466,8 @@ export const App: React.FC = () => {
                 <AddonsPage
                   profile={activeProfile}
                   addons={addons}
+                  isWebOS={true}
+                  onNotify={showToast}
                   onAddonsUpdated={setAddons}
                 />
               ) : (
@@ -560,6 +596,20 @@ export const App: React.FC = () => {
         onWatchedTick={bumpWatchedTick}
         showToast={showToast}
       />
+
+      {exitConfirmOpen && (
+        <ConfirmModal
+          title={t("common.exit")}
+          message={t("common.exit_confirm")}
+          confirmLabel={t("common.exit")}
+          cancelLabel={t("common.cancel")}
+          onConfirm={() => {
+            setExitConfirmOpen(false);
+            platformBack();
+          }}
+          onCancel={() => setExitConfirmOpen(false)}
+        />
+      )}
 
       {toast && <div className="toast-banner">{toast}</div>}
     </>

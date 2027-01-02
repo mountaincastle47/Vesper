@@ -10,7 +10,7 @@ export function extractResolution(text: string): { res: number; label: string } 
   if (/\b1080p\b/.test(lower)) return { res: 1080, label: "1080p" };
   if (/\b720p\b/.test(lower)) return { res: 720, label: "720p" };
   if (/\b(480p|576p|sd)\b/.test(lower)) return { res: 480, label: "480p" };
-  return { res: 0, label: "SD" };
+  return { res: 0, label: "" };
 }
 
 export function extractHdr(text: string): string {
@@ -52,9 +52,9 @@ export function extractSizeGb(text: string): number | null {
   const match = text.match(/(\d+(?:[.,]\d+)?)\s*(gb|gib|mb|mib)\b/i);
   if (!match) return null;
   const num = parseFloat(match[1].replace(",", "."));
-  if (Number.isNaN(num)) return null;
+  if (Number.isNaN(num) || num <= 0) return null;
   const unit = match[2].toLowerCase();
-  if (unit.startsWith("m")) return +(num / 1024).toFixed(2);
+  if (unit.startsWith("m")) return Math.max(0.01, +(num / 1024).toFixed(2));
   return +num.toFixed(2);
 }
 
@@ -98,6 +98,17 @@ export function detectCacheTier(text: string, isP2P = false): number {
     return 3;
   }
   return 2;
+}
+
+export function isCamRelease(text: string, titleName?: string): boolean {
+  const cleaned = text.replace(/\.(?:ts|mkv|mp4|avi|mov|wmv|webm|m4v)\b/gi, " ");
+  const titleLower = (titleName || "").toLowerCase();
+  const tokens = ["cam", "camrip", "hdcam", "ts", "telesync", "hdts", "screener", "r5"];
+  for (const tok of tokens) {
+    if (titleLower && new RegExp(`\\b${tok}\\b`, "i").test(titleLower)) continue;
+    if (new RegExp(`\\b${tok}\\b`, "i").test(cleaned)) return true;
+  }
+  return false;
 }
 
 export function isSampleOrExtra(text: string, titleName?: string): boolean {
@@ -242,7 +253,7 @@ export function rankStreamsCore(
     const cacheTier = detectCacheTier(combined, resolved.isP2P);
     const epAcc = computeEpisodeAccuracy(releaseText, options?.videoId);
     const titleAcc = computeTitleAccuracy(releaseText, options?.titleName);
-    const isCam = /\b(cam|camrip|hdcam|ts|telesync|hdts|screener|r5)\b/i.test(combined);
+    const isCam = isCamRelease(combined, options?.titleName);
     const badFile = isCam || isSampleOrExtra(releaseText, options?.titleName);
 
     const codecCheck = annotateWarnings ? evaluateWebosCodecSafety(audio, hdr, codec) : null;

@@ -40,9 +40,9 @@ class SettingsActivity : Screen() {
             listOf(false to getString(R.string.play_best_source), true to getString(R.string.play_show_sources))),
         Choice("addonText", getString(R.string.source_list), getString(R.string.source_list_hint),
             listOf(false to getString(R.string.source_list_clean), true to getString(R.string.source_list_addon))),
-        // Alder, then each video app on this TV by its own name.
+        // Vesper, then each video app on this TV by its own name.
         Choice("videoPlayer", getString(R.string.video_player), getString(R.string.video_player_hint),
-            listOf("" to getString(R.string.video_player_alder)) + ExternalPlayer.installed(this)),
+            listOf("" to getString(R.string.video_player_vesper)) + ExternalPlayer.installed(this)),
         Choice("maxHeight", getString(R.string.max_quality), getString(R.string.max_quality_hint),
             listOf(0 to getString(R.string.no_limit), 2160 to "4K", 1080 to "1080p", 720 to "720p")),
         Choice("maxSizeGb", getString(R.string.max_size), getString(R.string.max_size_hint),
@@ -149,10 +149,10 @@ class SettingsActivity : Screen() {
         val detailLeft = padX + groupW + gapX
         val detailW = maxOf(150f, width - detailLeft - padX)
         val bodyH = maxOf(120f, height - bodyTop - minOf(20f, height * 0.03f))
-        val root = FrameLayout(this).apply { setBackgroundColor(BASE); clipChildren = false; clipToPadding = false }
+        val root = FrameLayout(this).apply { setBackgroundColor(bgColor); clipChildren = false; clipToPadding = false }
 
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        avatar = text(Profiles.active(this)?.name?.take(1)?.uppercase() ?: "A", BODY, bold = true, color = TUNGSTEN).apply {
+        avatar = text(Profiles.active(this)?.name?.take(1)?.uppercase() ?: "V", BODY, bold = true, color = TUNGSTEN).apply {
             gravity = Gravity.CENTER
             background = glass(15)
         }
@@ -247,7 +247,7 @@ class SettingsActivity : Screen() {
         if (::profileName.isInitialized) {
             val name = Profiles.active(this)?.name
             profileName.text = name?.let { getString(R.string.settings_profile_name, it) } ?: ""
-            avatar.text = name?.take(1)?.uppercase() ?: "A"
+            avatar.text = name?.take(1)?.uppercase() ?: "V"
             refresh.forEach { it() }
         }
         val key = authKey ?: return
@@ -314,8 +314,8 @@ class SettingsActivity : Screen() {
         groups.addView(row, LinearLayout.LayoutParams(-1, dp(34)).apply { bottomMargin = dp(1) })
     }
 
-    private fun showGroup(group: Group) {
-        if (selectedGroup == group && detailRows.childCount > 0) return
+    private fun showGroup(group: Group, force: Boolean = false) {
+        if (!force && selectedGroup == group && detailRows.childCount > 0) return
         selectedGroup = group
         groupViews.forEach { (item, view) ->
             groupDots[item]?.visibility = if (item == group) View.VISIBLE else View.INVISIBLE
@@ -442,8 +442,8 @@ class SettingsActivity : Screen() {
                 choiceRow(Choice("oledMode", getString(R.string.oled_mode), getString(R.string.oled_mode_hint), offOn()))
                 choiceRow(Choice("ratings", getString(R.string.ratings_source), getString(R.string.ratings_source_hint),
                     listOf("imdb" to "IMDb", "letterboxd" to LETTERBOXD, "both" to getString(R.string.ratings_both), "off" to off)))
-                choiceRow(Choice("posterRatings", "Poster Ratings Bar (RPDB)",
-                    "Show IMDb, Metacritic, and Rotten Tomatoes badges on every poster", onOff()))
+                choiceRow(Choice("posterRatings", getString(dev.vesper.core.R.string.poster_ratings),
+                    getString(dev.vesper.core.R.string.poster_ratings_hint), onOff()))
                 choiceRow(Choice("episodeBadges", getString(R.string.episode_badges), getString(R.string.episode_badges_hint),
                     listOf("aired" to getString(R.string.episode_badges_aired), "season" to getString(R.string.episode_badges_season), "off" to off)))
                 lateinit var keyValue: TextView

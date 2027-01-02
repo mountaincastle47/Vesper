@@ -20,10 +20,22 @@ export interface TvSelectProps {
  */
 export const TvSelect: React.FC<TvSelectProps> = ({ value, options, onChange, style, ariaLabel }) => {
   const [open, setOpen] = useState(false);
+  const [openUp, setOpenUp] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const selected = options.find((o) => o.value === value) || options[0];
+
+  const toggleOpen = () => {
+    setOpen((prev) => {
+      if (!prev && triggerRef.current && typeof window !== "undefined") {
+        const rect = triggerRef.current.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom;
+        setOpenUp(spaceBelow < 320 && rect.top > spaceBelow);
+      }
+      return !prev;
+    });
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -62,14 +74,18 @@ export const TvSelect: React.FC<TvSelectProps> = ({ value, options, onChange, st
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
-        onClick={() => setOpen((o) => !o)}
+        onClick={toggleOpen}
       >
         <span className="tv-select-value">{selected ? selected.label : value}</span>
         {open ? <ChevronUp size={20} style={{ flexShrink: 0 }} /> : <ChevronDown size={20} style={{ flexShrink: 0 }} />}
       </button>
 
       {open && (
-        <div className="tv-select-menu" role="listbox">
+        <div
+          className={`tv-select-menu ${openUp ? "open-up" : ""}`}
+          role="listbox"
+          style={openUp ? { top: "auto", bottom: "calc(100% + 8px)" } : undefined}
+        >
           {options.map((opt) => {
             const isSelected = opt.value === value;
             return (

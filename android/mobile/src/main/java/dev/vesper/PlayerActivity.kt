@@ -131,7 +131,7 @@ import androidx.media3.ui.PlayerView
 import dev.vesper.ui.VesperColors
 import dev.vesper.ui.VesperTheme
 import dev.vesper.ui.formatDurationMs
-import dev.vesper.ui.initAlderNetworkAndCache
+import dev.vesper.ui.initVesperNetworkAndCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -144,6 +144,7 @@ class PlayerActivity : AppCompatActivity() {
     internal fun isPlayerInit(): Boolean = ::player.isInitialized
 
     internal lateinit var player: ExoPlayer
+    internal var mediaSession: androidx.media3.session.MediaSession? = null
     internal lateinit var trackSelector: DefaultTrackSelector
     internal var dialogueAudioProcessor: DialogueAudioProcessor? = null
     internal var speechVadProcessor: SpeechVadAudioProcessor? = null
@@ -310,7 +311,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        initAlderNetworkAndCache(this)
+        initVesperNetworkAndCache(this)
         hideSystemBars()
 
         authKey = Profiles.active(this)?.authKey
@@ -404,9 +405,6 @@ class PlayerActivity : AppCompatActivity() {
 
         val syncPrefs = getSharedPreferences("vesper_sub_sync_cache", MODE_PRIVATE)
         val cachedSync = syncPrefs.getString("v2", null)
-            ?: getSharedPreferences("alder_sub_sync_cache", MODE_PRIVATE).getString("v2", null)?.also { legacy ->
-                syncPrefs.edit().putString("v2", legacy).apply()
-            }
         LiveSubtitleAutoSyncer.importCacheJson(cachedSync)
         LiveSubtitleAutoSyncer.onCacheChanged = { json ->
             syncPrefs.edit().putString("v2", json).apply()
@@ -452,7 +450,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
                 out.addAll(wrapped)
             }
-        }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+        }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
 
         val loadControlBuilder = DefaultLoadControl.Builder()
             .setBufferDurationsMs(180_000, 600_000, 1_500, 2_500)
@@ -474,10 +472,19 @@ class PlayerActivity : AppCompatActivity() {
             )
             .setHandleAudioBecomingNoisy(true)
             .build()
+        mediaSession = runCatching { androidx.media3.session.MediaSession.Builder(this, player).build() }.getOrNull()
 
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 isPlayingState = isPlaying
+                if (isPlaying) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    buildPipParams()?.let { runCatching { setPictureInPictureParams(it) } }
+                }
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -550,18 +557,18 @@ class PlayerActivity : AppCompatActivity() {
                 }.joinToString("\n")
                 if (joined.isNotEmpty()) {
                     if (activeEmbCueStartMs >= 0L && joined != activeEmbCueText) {
-                        liveAutoSyncer.onEmbeddedCue(activeEmbCueStartMs, pos, isProvisional = false)
+                        liveAutoSyncer.onEmbeddedCue(activeEmbCueStartMs, pos, isProvisional = false, text = activeEmbCueText)
                         activeEmbCueStartMs = pos
                         activeEmbCueText = joined
                         // Feed provisional start immediately (marked provisional so we never lock on guessed end)
-                        liveAutoSyncer.onEmbeddedCue(pos, pos + 2_000L, isProvisional = true)
+                        liveAutoSyncer.onEmbeddedCue(pos, pos + 2_000L, isProvisional = true, text = joined)
                     } else if (activeEmbCueStartMs < 0L) {
                         activeEmbCueStartMs = pos
                         activeEmbCueText = joined
-                        liveAutoSyncer.onEmbeddedCue(pos, pos + 2_000L, isProvisional = true)
+                        liveAutoSyncer.onEmbeddedCue(pos, pos + 2_000L, isProvisional = true, text = joined)
                     }
                 } else if (activeEmbCueStartMs >= 0L) {
-                    liveAutoSyncer.onEmbeddedCue(activeEmbCueStartMs, pos, isProvisional = false)
+                    liveAutoSyncer.onEmbeddedCue(activeEmbCueStartMs, pos, isProvisional = false, text = activeEmbCueText)
                     activeEmbCueStartMs = -1L
                     activeEmbCueText = ""
                 }
@@ -665,6 +672,13 @@ class PlayerActivity : AppCompatActivity() {
         resolverCancel?.cancel()
         saveProgress(ended = false)
         openedSource?.close()
+        val lp = window.attributes
+        if (lp.screenBrightness >= 0f) {
+            lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            window.attributes = lp
+        }
+        mediaSession?.release()
+        mediaSession = null
         if (::player.isInitialized) player.release()
         super.onDestroy()
     }

@@ -16,8 +16,8 @@ export function useMetadataEnrichment(opts: {
   const enabled = opts.enabled !== false;
 
   useEffect(() => {
+    setEnriched(null);
     if (!enabled || !opts.imdbId) {
-      setEnriched(null);
       return;
     }
     let cancelled = false;

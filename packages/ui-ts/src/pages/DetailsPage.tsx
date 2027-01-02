@@ -3,7 +3,7 @@ import { ArrowLeft, Bookmark, Check, ListFilter, Play, Search, Star, X } from "l
 import { extractFilmGlow } from "@vesper/core/ambientGlow";
 import { useI18n } from "../i18n";
 import { fetchEnrichedMetadata, filterShownRatings } from "@vesper/core/metadata";
-import { fetchMeta, parseVideoId, resolveCanonicalMetaDetail } from "@vesper/core/stremio";
+import { computeSafeResumeSecs, fetchMeta, parseVideoId, resolveCanonicalMetaDetail } from "@vesper/core/stremio";
 import type {
   EnrichedMetadata,
   MetaDetail,
@@ -19,6 +19,7 @@ interface Props {
   settings: ProfileSettings;
   inLibrary: boolean;
   watchedVideoIds?: Set<string>;
+  backButtonTop?: number;
   onToggleLibrary: (item: MetaDetail | MetaPreview) => void;
   onMarkWatched?: (item: MetaDetail | MetaPreview, videoIds: string[], watched: boolean) => void;
   onRemoveContinue?: (item: MetaDetail | MetaPreview) => void;
@@ -33,6 +34,7 @@ export const DetailsPage: React.FC<Props> = ({
   settings,
   inLibrary,
   watchedVideoIds,
+  backButtonTop = 90,
   onToggleLibrary,
   onMarkWatched,
   onRemoveContinue,
@@ -47,14 +49,17 @@ export const DetailsPage: React.FC<Props> = ({
   const [glow, setGlow] = useState("rgba(107, 138, 255, 0.24)");
   const [selectedSeason, setSelectedSeason] = useState<number>(1);
   const [episodeQuery, setEpisodeQuery] = useState("");
+  const [logoFailed, setLogoFailed] = useState(false);
+  const [explicitUnwatched, setExplicitUnwatched] = useState<Set<string>>(() => new Set());
 
-  const progress = preview._progress || detail._progress;
+  const progress = preview._progress;
   const resumeVideoId = progress?.videoId;
   const parsedResume = useMemo(() => parseVideoId(resumeVideoId), [resumeVideoId]);
   const resumeSeason = progress?.season ?? parsedResume.season;
   const resumeEpisode = progress?.episode ?? parsedResume.episode;
+  const safeResumeSecs = computeSafeResumeSecs(progress, resumeVideoId);
   const resumePct =
-    progress && progress.duration > 0
+    progress && !progress.nextEpisodePending && progress.duration > 0
       ? Math.min(100, Math.round((progress.timeOffset / progress.duration) * 100))
       : 0;
 
@@ -69,13 +74,25 @@ export const DetailsPage: React.FC<Props> = ({
   };
 
   useEffect(() => {
+    setDetail(preview);
+    setEnriched(null);
+    setEpisodeQuery("");
+    setLogoFailed(false);
+    setExplicitUnwatched(new Set());
+  }, [preview.id]);
+
+  useEffect(() => {
+    setDetail((prev) => ({ ...prev, _progress: preview._progress }));
+  }, [preview._progress]);
+
+  useEffect(() => {
     let cancelled = false;
     fetchMeta(addons, preview.type, preview.id).then((m) => {
       if (!cancelled && m) {
         setDetail(resolveCanonicalMetaDetail(preview, m));
         const hasResumeSeason =
           resumeSeason !== undefined && m.videos?.some((v) => v.season === resumeSeason);
-        const firstSeason = m.videos?.find((v) => (v.season ?? 0) > 0)?.season ?? 1;
+        const firstSeason = m.videos?.find((v) => (v.season ?? 0) > 0)?.season ?? m.videos?.[0]?.season ?? 1;
         setSelectedSeason(hasResumeSeason ? resumeSeason! : firstSeason);
       }
     });
@@ -92,7 +109,7 @@ export const DetailsPage: React.FC<Props> = ({
       preview.id.startsWith("mal:");
 
     fetchEnrichedMetadata({
-      imdbId: preview.id,
+      imdbId: detail.imdb_id || detail.id,
       type: preview.type,
       title: detail.name,
       tmdbApiKey: settings.tmdbApiKey,
@@ -109,7 +126,7 @@ export const DetailsPage: React.FC<Props> = ({
     return () => {
       cancelled = true;
     };
-  }, [detail.id, detail.background, settings.tmdbApiKey, settings.mdblistApiKey, settings.metadataLanguage]);
+  }, [detail.id, detail.imdb_id, detail.background, settings.tmdbApiKey, settings.mdblistApiKey, settings.metadataLanguage]);
 
   const seasons = useMemo(() => {
     const set = new Set<number>();
@@ -120,7 +137,9 @@ export const DetailsPage: React.FC<Props> = ({
   }, [detail.videos]);
 
   const seasonEpisodes = useMemo(() => {
-    return (detail.videos || []).filter((v) => (v.season ?? 1) === selectedSeason);
+    return (detail.videos || [])
+      .filter((v) => (v.season ?? 1) === selectedSeason)
+      .sort((a, b) => (a.episode ?? a.number ?? 0) - (b.episode ?? b.number ?? 0));
   }, [detail.videos, selectedSeason]);
 
   const displayTitle = enriched?.localizedTitle || detail.name;
@@ -130,37 +149,36 @@ export const DetailsPage: React.FC<Props> = ({
     [settings.ratingsDisplay, detail.imdbRating, enriched?.ratings]
   );
 
-  const playTargetEpisode = (ep?: VideoEpisode) => {
-    if (ep) {
-      const epNum = ep.episode ?? ep.number ?? 1;
-      const epName = ep.title || ep.name || "";
-      onPlay(
-        detail,
-        ep.id,
-        `S${ep.season ?? 1} · E${epNum}${epName ? ` — ${epName}` : ""}`
-      );
-    } else if (resumeVideoId && detail.videos?.length) {
-      const match = detail.videos.find((v) => v.id === resumeVideoId);
-      if (match) {
-        const epNum = match.episode ?? match.number ?? resumeEpisode ?? 1;
-        const epName = match.title || match.name || "";
-        onPlay(
-          detail,
-          match.id,
-          `S${match.season ?? resumeSeason ?? 1} · E${epNum}${epName ? ` — ${epName}` : ""}`
-        );
-        return;
+  const resolvePrimaryTargetEpisode = (): VideoEpisode | undefined => {
+    if (detail.videos?.length) {
+      if (resumeVideoId) {
+        const byId = detail.videos.find((v) => v.id === resumeVideoId);
+        if (byId) return byId;
       }
-      onPlay(detail, resumeVideoId);
-    } else if (detail.videos && detail.videos.length > 0) {
-      const first = detail.videos.find((v) => (v.season ?? 1) >= 1) || detail.videos[0];
-      const epNum = first.episode ?? first.number ?? 1;
-      const epName = first.title || first.name || "";
+      if (resumeSeason !== undefined && resumeEpisode !== undefined) {
+        const byNum = detail.videos.find(
+          (v) => (v.season ?? 1) === resumeSeason && (v.episode ?? v.number) === resumeEpisode
+        );
+        if (byNum) return byNum;
+      }
+      if (seasonEpisodes.length > 0) return seasonEpisodes[0];
+      return detail.videos.find((v) => (v.season ?? 1) >= 1) || detail.videos[0];
+    }
+    return undefined;
+  };
+
+  const playTargetEpisode = (ep?: VideoEpisode) => {
+    const target = ep || resolvePrimaryTargetEpisode();
+    if (target) {
+      const epNum = target.episode ?? target.number ?? 1;
+      const epName = target.title || target.name || "";
       onPlay(
         detail,
-        first.id,
-        `S${first.season ?? 1} · E${epNum}${epName ? ` — ${epName}` : ""}`
+        target.id,
+        `S${target.season ?? 1} · E${epNum}${epName ? ` — ${epName}` : ""}`
       );
+    } else if (resumeVideoId) {
+      onPlay(detail, resumeVideoId);
     } else {
       onPlay(detail);
     }
@@ -201,16 +219,22 @@ export const DetailsPage: React.FC<Props> = ({
         <div className="hero-glow" />
 
         <button
+          type="button"
           className="btn-secondary"
-          style={{ position: "absolute", top: 90, left: 56, zIndex: 5, padding: "8px 16px" }}
+          style={{ position: "absolute", top: backButtonTop, left: 56, zIndex: 5, padding: "8px 16px" }}
           onClick={onBack}
         >
           <ArrowLeft size={16} /> {t("common.back")}
         </button>
 
         <div className="hero-info" style={{ maxWidth: 680 }}>
-          {detail.logo ? (
-            <img className="hero-logo" src={detail.logo} alt={displayTitle} />
+          {detail.logo && !logoFailed ? (
+            <img
+              className="hero-logo"
+              src={detail.logo}
+              alt={displayTitle}
+              onError={() => setLogoFailed(true)}
+            />
           ) : (
             <h1 className="hero-title">{displayTitle}</h1>
           )}
@@ -228,27 +252,28 @@ export const DetailsPage: React.FC<Props> = ({
           {displayDesc && <p className="hero-desc" style={{ WebkitLineClamp: 4 }}>{displayDesc}</p>}
 
           <div className="btn-row">
-            <button className="btn-primary" data-autofocus="true" onClick={() => playTargetEpisode()}>
+            <button type="button" className="btn-primary" data-autofocus="true" onClick={() => playTargetEpisode()}>
               <Play size={16} fill="currentColor" />
-              {progress
+              {progress && !progress.nextEpisodePending && safeResumeSecs > 0
                 ? resumeSeason !== undefined && resumeEpisode !== undefined
-                  ? t("details.resume_ep", { s: resumeSeason, e: resumeEpisode, time: fmtShortTime(progress.timeOffset) })
-                  : t("details.resume_time", { time: fmtShortTime(progress.timeOffset) })
+                  ? t("details.resume_ep", { s: resumeSeason, e: resumeEpisode, time: fmtShortTime(safeResumeSecs) })
+                  : t("details.resume_time", { time: fmtShortTime(safeResumeSecs) })
+                : progress?.nextEpisodePending && resumeSeason !== undefined && resumeEpisode !== undefined
+                ? t("details.play_ep", { s: resumeSeason, e: resumeEpisode })
                 : t("common.play")}
             </button>
             <button
+              type="button"
               className="btn-secondary"
               onClick={() => {
-                const targetEp =
-                  (resumeVideoId && detail.videos?.find((v) => v.id === resumeVideoId)) ||
-                  seasonEpisodes[0];
+                const targetEp = resolvePrimaryTargetEpisode();
                 const epLabel = targetEp
                   ? `S${targetEp.season ?? 1} · E${targetEp.episode ?? targetEp.number ?? 1}`
                   : undefined;
-                onShowSources(detail, targetEp?.id, epLabel);
+                onShowSources(detail, targetEp?.id || resumeVideoId, epLabel);
               }}
             >
-              <ListFilter size={16} /> {t("details.choose_source")}
+              <ListFilter size={16} /> {t("common.sources")}
             </button>
             <button className="btn-secondary" onClick={() => onToggleLibrary(detail)}>
               {inLibrary ? <Check size={16} /> : <Bookmark size={16} />}
@@ -374,6 +399,8 @@ export const DetailsPage: React.FC<Props> = ({
                 {episodeQuery && (
                   <button
                     type="button"
+                    aria-label={t("common.clear_search")}
+                    title={t("common.clear_search")}
                     onClick={() => setEpisodeQuery("")}
                     style={{
                       position: "absolute",
@@ -407,11 +434,12 @@ export const DetailsPage: React.FC<Props> = ({
                   ep.id === resumeVideoId ||
                   (resumeSeason === epSeason && resumeEpisode === epNum);
                 const isWatched =
-                  Boolean(watchedVideoIds?.has(ep.id)) ||
-                  (resumeSeason !== undefined &&
-                    resumeEpisode !== undefined &&
-                    (epSeason < resumeSeason ||
-                      (epSeason === resumeSeason && epNum < resumeEpisode)));
+                  !explicitUnwatched.has(ep.id) &&
+                  (Boolean(watchedVideoIds?.has(ep.id)) ||
+                    (resumeSeason !== undefined &&
+                      resumeEpisode !== undefined &&
+                      (epSeason < resumeSeason ||
+                        (epSeason === resumeSeason && epNum < resumeEpisode))));
 
                 return (
                   <div
@@ -435,7 +463,7 @@ export const DetailsPage: React.FC<Props> = ({
                     }}
                     onClick={() => playTargetEpisode(ep)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") {
+                      if (e.key === "Enter" || e.keyCode === 13) {
                         e.preventDefault();
                         playTargetEpisode(ep);
                       }
@@ -476,7 +504,17 @@ export const DetailsPage: React.FC<Props> = ({
                       </div>
                     )}
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: ep.overview ? 8 : 0 }}>
-                      <span style={{ fontWeight: 600, fontSize: 14, marginRight: 8 }}>
+                      <span
+                        style={{
+                          fontWeight: 600,
+                          fontSize: 14,
+                          marginRight: 8,
+                          minWidth: 0,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
                         {episodeQuery.trim() ? `S${epSeason} · ` : ""}E{epNum} · {ep.title || ep.name}
                       </span>
                       <div style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
@@ -490,11 +528,15 @@ export const DetailsPage: React.FC<Props> = ({
                               marginRight: 6,
                             }}
                           >
-                            {t("details.stopped_here")} · {fmtShortTime(progress.timeOffset)}
+                            {progress.nextEpisodePending || safeResumeSecs <= 0
+                              ? t("details.next_up")
+                              : `${t("details.stopped_here")} · ${fmtShortTime(safeResumeSecs)}`}
                           </span>
                         )}
                         {onMarkWatched && (
-                          <button
+                          <span
+                            role="button"
+                            tabIndex={0}
                             className="btn-secondary"
                             style={{
                               padding: "4px 9px",
@@ -505,22 +547,52 @@ export const DetailsPage: React.FC<Props> = ({
                             title={isWatched ? t("details.toast_unwatched") : t("details.mark_watched")}
                             onClick={(e) => {
                               e.stopPropagation();
-                              onMarkWatched(detail, [ep.id], !isWatched);
+                              const nextWatched = !isWatched;
+                              setExplicitUnwatched((prev) => {
+                                const copy = new Set(prev);
+                                if (nextWatched) copy.delete(ep.id);
+                                else copy.add(ep.id);
+                                return copy;
+                              });
+                              onMarkWatched(detail, [ep.id], nextWatched);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                const nextWatched = !isWatched;
+                                setExplicitUnwatched((prev) => {
+                                  const copy = new Set(prev);
+                                  if (nextWatched) copy.delete(ep.id);
+                                  else copy.add(ep.id);
+                                  return copy;
+                                });
+                                onMarkWatched(detail, [ep.id], nextWatched);
+                              }
                             }}
                           >
-                            <Check size={11} style={{ marginRight: 3 }} /> {isWatched ? t("details.watched") : t("common.save")}
-                          </button>
+                            <Check size={11} style={{ marginRight: 3 }} /> {isWatched ? t("details.watched") : t("details.mark_watched")}
+                          </span>
                         )}
-                        <button
+                        <span
+                          role="button"
+                          tabIndex={0}
                           className="btn-secondary"
                           style={{ padding: "4px 9px", fontSize: 11.5 }}
                           onClick={(e) => {
                             e.stopPropagation();
                             onShowSources(detail, ep.id, `S${epSeason} · E${epNum}`);
                           }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              onShowSources(detail, ep.id, `S${epSeason} · E${epNum}`);
+                            }
+                          }}
                         >
                           {t("common.sources")}
-                        </button>
+                        </span>
                       </div>
                     </div>
                     {ep.overview && (
@@ -544,7 +616,12 @@ export const DetailsPage: React.FC<Props> = ({
             <div className="rail-scroll">
               {enriched?.cast.length
                 ? enriched.cast.map((c, idx) => (
-                    <div key={idx} style={{ width: 120, flexShrink: 0 }}>
+                    <div
+                      key={idx}
+                      tabIndex={0}
+                      data-focusable="true"
+                      style={{ width: 120, flexShrink: 0, marginRight: 14 }}
+                    >
                       <div
                         style={{
                           width: 120,

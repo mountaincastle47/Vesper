@@ -502,26 +502,44 @@ export const WindowsPlayerContainer: React.FC<Props> = React.memo(({
     } else if (launchRequest.kind === "start_stream") {
       void startStreamAt(launchRequest.session, launchRequest.idx, launchRequest.resumeSecs);
     } else if (launchRequest.kind === "local_file") {
+      const targetPath = launchRequest.path;
+      const isMagnet = /^magnet:/i.test(targetPath);
+      const isTorrentFile = /\.torrent$/i.test(targetPath);
       setSession({
         item: {
-          id: launchRequest.path,
+          id: targetPath,
           type: launchRequest.isEp ? "series" : "movie",
           name: launchRequest.title,
         },
-        videoId: launchRequest.path,
+        videoId: targetPath,
         title: launchRequest.title,
         streams: [],
         currentIdx: 0,
         attempts: 0,
         startSecs: 0,
       });
-      void mpvApi.load(launchRequest.path, 0, launchRequest.title).then(() => {
-        mpvApi.command([
-          "script-message",
-          "content-metadata",
-          JSON.stringify({ content_type: launchRequest.isEp ? "series" : "movie" }),
-        ]);
-      });
+      if (isMagnet || isTorrentFile) {
+        setFailoverBanner("Connecting to P2P swarm…");
+        const startPromise = isTorrentFile
+          ? desktopApi.startTorrentFile(targetPath, undefined, Boolean(activeProfile.settings.disableP2P))
+          : desktopApi.startTorrentStream(targetPath, undefined, undefined, Boolean(activeProfile.settings.disableP2P));
+        void startPromise
+          .then((started) => {
+            setFailoverBanner(null);
+            return mpvApi.load(started.url, 0, started.file_name || launchRequest.title);
+          })
+          .catch((err) => {
+            setFailoverBanner(err instanceof Error ? err.message : String(err));
+          });
+      } else {
+        void mpvApi.load(targetPath, 0, launchRequest.title).then(() => {
+          mpvApi.command([
+            "script-message",
+            "content-metadata",
+            JSON.stringify({ content_type: launchRequest.isEp ? "series" : "movie" }),
+          ]);
+        });
+      }
     }
   }, [launchRequest, playItem, startStreamAt]);
 
@@ -649,6 +667,8 @@ export const WindowsPlayerContainer: React.FC<Props> = React.memo(({
       setNotifySkipText("");
       setNotifySkipHint("");
       desktopApi.setDiscordActivity("Browsing Vesper", activeProfile.name);
+      void desktopApi.setWakeLock(false);
+      void mpvApi.exitPip();
       await Promise.allSettled([
         savePromise,
         mpvApi.stop(),
@@ -680,6 +700,43 @@ export const WindowsPlayerContainer: React.FC<Props> = React.memo(({
     }
     await stopPlayback(true);
   }, [addons, persistPlaybackProgress, playItem, stopPlayback]);
+
+  // Keep screen awake during active playback and sync Windows SMTC metadata
+  useEffect(() => {
+    const active = Boolean(session) && !paused;
+    void desktopApi.setWakeLock(active);
+    if (session) {
+      void desktopApi.updateMediaMetadata(session.title, session.subtitle || null, !paused);
+    }
+    return () => {
+      void desktopApi.setWakeLock(false);
+    };
+  }, [session?.title, session?.subtitle, Boolean(session), paused]);
+
+  // Listen to Windows hardware media keys & close-time progress flush
+  useEffect(() => {
+    if (!isTauri()) return;
+    let unlistenMedia: (() => void) | undefined;
+    let unlistenFlush: (() => void) | undefined;
+    listen<string>("app:media-key", (e) => {
+      if (e.payload === "stop") {
+        void stopPlayback(false);
+      } else if (e.payload === "next") {
+        void handleEndOfFile();
+      }
+    }).then((fn) => {
+      unlistenMedia = fn;
+    });
+    listen("app:flush-progress", () => {
+      void persistPlaybackProgress(false);
+    }).then((fn) => {
+      unlistenFlush = fn;
+    });
+    return () => {
+      unlistenMedia?.();
+      unlistenFlush?.();
+    };
+  }, [stopPlayback, handleEndOfFile, persistPlaybackProgress]);
 
   // Re-merge timeline markers when duration or MKV chapters arrive after IntroDB
   useEffect(() => {

@@ -29,6 +29,7 @@ class SkipAndUpNextController(
     fun onSeek() {
         activePromptKey = null
         promptShownActiveMs = 0L
+        dismissedKeys.clear()
     }
 
     fun dismiss(key: String?) {

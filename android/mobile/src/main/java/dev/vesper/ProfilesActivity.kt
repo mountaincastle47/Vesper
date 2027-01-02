@@ -81,7 +81,7 @@ import dev.vesper.ui.VesperColors
 import dev.vesper.ui.VesperTheme
 import dev.vesper.ui.PinEntryDialog
 import dev.vesper.ui.QrCodeView
-import dev.vesper.ui.initAlderNetworkAndCache
+import dev.vesper.ui.initVesperNetworkAndCache
 import dev.vesper.ui.setupEdgeToEdgeDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -94,7 +94,7 @@ class ProfilesActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setupEdgeToEdgeDark()
-        initAlderNetworkAndCache(this)
+        initVesperNetworkAndCache(this)
 
         val profiles = Profiles.all(this)
         val again = intent.getStringExtra("signIn")?.let { id -> profiles.firstOrNull { it.id == id } }
@@ -115,10 +115,10 @@ class ProfilesActivity : AppCompatActivity() {
                             title = getString(R.string.clear_storage_title),
                             onDismiss = { setResult(RESULT_CANCELED); finish() },
                             onSubmit = { typed ->
-                                (typed in pins).also { ok ->
+                                pins.any { Profiles.matchesPin(it, typed) }.also { ok ->
                                     if (ok) {
                                         setResult(RESULT_OK)
-                                        finish()
+                                        if (!isFinishing) finish()
                                     }
                                 }
                             },
@@ -175,7 +175,7 @@ class ProfilesActivity : AppCompatActivity() {
         } else {
             startActivity(home)
         }
-        finish()
+        if (!isFinishing) finish()
     }
 
     companion object {
@@ -203,6 +203,7 @@ private fun ProfilesScreen(
     var menuProfile by remember { mutableStateOf<Profile?>(null) }
     var renameTarget by remember { mutableStateOf<Profile?>(null) }
     var setPinTarget by remember { mutableStateOf<Profile?>(null) }
+    var deleteTarget by remember { mutableStateOf<Profile?>(null) }
 
     fun enterProfile(p: Profile) {
         val action: (Profile) -> Unit = { unlocked ->
@@ -356,7 +357,7 @@ private fun ProfilesScreen(
                             val selected = colorInt == draftColor
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
                                     .background(Color(colorInt))
                                     .then(
@@ -423,7 +424,7 @@ private fun ProfilesScreen(
                 pinChallengePurpose = null
             },
             onSubmit = { typed ->
-                val ok = typed == target.pin
+                val ok = Profiles.matchesPin(target.pin, typed)
                 if (ok) {
                     val action = pinChallengePurpose
                     pinChallengeProfile = null
@@ -488,16 +489,11 @@ private fun ProfilesScreen(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable {
                         menuProfile = null
-                        val doRemove: (Profile) -> Unit = { p ->
-                            Profiles.remove(context, p.id)
-                            profiles = Profiles.all(context)
-                            if (profiles.isEmpty()) step = ProfileStep.NAME
-                        }
                         if (target.pin != null) {
                             pinChallengeProfile = target
-                            pinChallengePurpose = doRemove
+                            pinChallengePurpose = { deleteTarget = it }
                         } else {
-                            doRemove(target)
+                            deleteTarget = target
                         }
                     },
                 )
@@ -548,6 +544,28 @@ private fun ProfilesScreen(
             },
         )
     }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            containerColor = VesperColors.Surface,
+            title = { Text(stringResource(R.string.profiles_remove)) },
+            text = { Text(target.name) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        Profiles.remove(context, target.id)
+                        profiles = Profiles.all(context)
+                        deleteTarget = null
+                        if (profiles.isEmpty()) step = ProfileStep.NAME
+                    },
+                ) { Text(stringResource(R.string.profiles_remove), color = VesperColors.Error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
 }
 
 @Composable
@@ -569,7 +587,7 @@ private fun ProfileTile(
         Box(modifier = Modifier.padding(14.dp)) {
             IconButton(
                 onClick = onMoreClick,
-                modifier = Modifier.align(Alignment.TopEnd).size(28.dp),
+                modifier = Modifier.align(Alignment.TopEnd).size(48.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.MoreVert,

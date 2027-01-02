@@ -8,9 +8,21 @@ $TempDir = Join-Path $ProjectRoot ".runtime-tmp"
 New-Item -ItemType Directory -Force -Path $ShadersDir | Out-Null
 New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
 
-# 1. Fetch libmpv-2.dll from shinchiro/mpv-winbuild-cmake if not already present
+# 1. Fetch libmpv-2.dll and mpv.exe from shinchiro/mpv-winbuild-cmake if not already present
 $DllTarget = Join-Path $ProjectRoot "libmpv-2.dll"
-if (-not (Test-Path $DllTarget)) {
+$MpvExeTarget = Join-Path $ProjectRoot "mpv.exe"
+$MpvPortableDir = Join-Path $PortableDir "mpv"
+$release = $null
+
+function Get-SevenZip {
+    $sz = Get-Command "7z" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+    if (-not $sz -and (Test-Path "C:\Program Files\VapourSynth\vsrepo\7z.exe")) { $sz = "C:\Program Files\VapourSynth\vsrepo\7z.exe" }
+    if (-not $sz -and (Test-Path "C:\Program Files\7-Zip\7z.exe")) { $sz = "C:\Program Files\7-Zip\7z.exe" }
+    if (-not $sz) { throw "7z.exe not found. Please install 7-Zip or ensure 7z is in PATH." }
+    return $sz
+}
+
+if (-not (Test-Path $DllTarget) -or (Get-Item $DllTarget).Length -lt 1024) {
     Write-Host "[runtime] Fetching latest mpv-dev-x86_64 release from shinchiro/mpv-winbuild-cmake..."
     $release = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers @{"User-Agent"="VesperWindows"}
     $asset = $release.assets | Where-Object { $_.name -match "^mpv-dev-x86_64-\d+.*\.7z$" -and $_.name -notmatch "v3" } | Select-Object -First 1
@@ -23,15 +35,7 @@ if (-not (Test-Path $DllTarget)) {
     Write-Host "[runtime] Downloading $($asset.name)..."
     Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archivePath
 
-    $sevenZip = Get-Command "7z" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
-    if (-not $sevenZip -and (Test-Path "C:\Program Files\VapourSynth\vsrepo\7z.exe")) {
-        $sevenZip = "C:\Program Files\VapourSynth\vsrepo\7z.exe"
-    }
-    if (-not $sevenZip -and (Test-Path "C:\Program Files\7-Zip\7z.exe")) {
-        $sevenZip = "C:\Program Files\7-Zip\7z.exe"
-    }
-    if (-not $sevenZip) { throw "7z.exe not found. Please install 7-Zip or ensure 7z is in PATH." }
-
+    $sevenZip = Get-SevenZip
     $extractDir = Join-Path $TempDir "mpv-dev"
     if (Test-Path $extractDir) { Remove-Item -Recurse -Force $extractDir }
     & $sevenZip x $archivePath "-o$extractDir" -y | Out-Null
@@ -42,6 +46,36 @@ if (-not (Test-Path $DllTarget)) {
 } else {
     Write-Host "[runtime] libmpv-2.dll already present."
 }
+
+if (-not (Test-Path $MpvExeTarget) -or (Get-Item $MpvExeTarget).Length -lt 1024) {
+    Write-Host "[runtime] Fetching latest mpv-x86_64 (mpv.exe for thumbfast) from shinchiro/mpv-winbuild-cmake..."
+    if (-not $release) {
+        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest" -Headers @{"User-Agent"="VesperWindows"}
+    }
+    $mpvAsset = $release.assets | Where-Object { $_.name -match "^mpv-x86_64-\d+.*\.7z$" -and $_.name -notmatch "v3" } | Select-Object -First 1
+    if (-not $mpvAsset) {
+        $mpvAsset = $release.assets | Where-Object { $_.name -match "^mpv-x86_64-.*\.7z$" } | Select-Object -First 1
+    }
+    if (-not $mpvAsset) { throw "Could not find mpv-x86_64 .7z asset in latest release." }
+
+    $mpvArchive = Join-Path $TempDir $mpvAsset.name
+    Write-Host "[runtime] Downloading $($mpvAsset.name)..."
+    Invoke-WebRequest -Uri $mpvAsset.browser_download_url -OutFile $mpvArchive
+
+    $sevenZip = Get-SevenZip
+    $mpvExtract = Join-Path $TempDir "mpv-bin"
+    if (Test-Path $mpvExtract) { Remove-Item -Recurse -Force $mpvExtract }
+    & $sevenZip x $mpvArchive "-o$mpvExtract" -y | Out-Null
+    $foundExe = Get-ChildItem -Path $mpvExtract -Recurse -Filter "mpv.exe" | Select-Object -First 1
+    if (-not $foundExe) { throw "mpv.exe not found in extracted archive." }
+    Copy-Item $foundExe.FullName $MpvExeTarget -Force
+    Write-Host "[runtime] Installed mpv.exe -> $MpvExeTarget"
+} else {
+    Write-Host "[runtime] mpv.exe already present."
+}
+
+New-Item -ItemType Directory -Force -Path $MpvPortableDir | Out-Null
+Copy-Item $MpvExeTarget (Join-Path $MpvPortableDir "mpv.exe") -Force
 
 # 2. Fetch Anime4K GLSL shaders from bloc97/Anime4K if shaders folder is empty
 $existingShaders = Get-ChildItem -Path $ShadersDir -Filter "*.glsl" -ErrorAction SilentlyContinue

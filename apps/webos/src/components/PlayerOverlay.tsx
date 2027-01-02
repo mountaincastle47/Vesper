@@ -187,6 +187,9 @@ export const PlayerOverlay: React.FC<Props> = React.memo(({
   const { lang, t, tLangName, formatClock } = useI18n();
   const [hudVisible, setHudVisible] = useState(true);
   const [drawer, setDrawer] = useState<"none" | "subs" | "sources">("none");
+  const [aspectMode, setAspectMode] = useState<"contain" | "cover" | "fill">("contain");
+  const [seekPreviewSec, setSeekPreviewSec] = useState<number | null>(null);
+  const seekHoldRef = useRef<{ dir: "left" | "right"; count: number; targetSec: number } | null>(null);
   const [expandedLangCode, setExpandedLangCode] = useState<string | null>(null);
   const [subFilter, setSubFilter] = useState("");
   const [editingDelay, setEditingDelay] = useState(false);
@@ -345,14 +348,34 @@ export const PlayerOverlay: React.FC<Props> = React.memo(({
       } else if (e.keyCode === WEBOS_KEY.STOP) {
         onBack();
         e.preventDefault();
-      } else if (e.keyCode === WEBOS_KEY.REWIND) {
+      } else if (e.keyCode === WEBOS_KEY.REWIND || e.key === "MediaRewind") {
         wakeHud();
         onSeek(Math.max(0, timePos - 10));
         e.preventDefault();
-      } else if (e.keyCode === WEBOS_KEY.FAST_FORWARD) {
+      } else if (e.keyCode === WEBOS_KEY.FAST_FORWARD || e.key === "MediaFastForward") {
         wakeHud();
         onSeek(Math.min(duration || timePos + 10, timePos + 10));
         e.preventDefault();
+      } else if (e.keyCode === WEBOS_KEY.RED) {
+        wakeHud();
+        setDrawer((d) => (d === "subs" ? "none" : "subs"));
+        e.preventDefault();
+        return;
+      } else if (e.keyCode === WEBOS_KEY.GREEN) {
+        wakeHud();
+        setDrawer((d) => (d === "sources" ? "none" : "sources"));
+        e.preventDefault();
+        return;
+      } else if (e.keyCode === WEBOS_KEY.YELLOW || e.key === "c" || e.key === "C") {
+        wakeHud();
+        setAspectMode((m) => (m === "contain" ? "cover" : m === "cover" ? "fill" : "contain"));
+        e.preventDefault();
+        return;
+      } else if (e.keyCode === WEBOS_KEY.BLUE && onCycleSameLangSub) {
+        wakeHud();
+        onCycleSameLangSub();
+        e.preventDefault();
+        return;
       } else if (e.key === "Tab") {
         if (notifySkipText) {
           onSkipActiveMarker();
@@ -370,10 +393,22 @@ export const PlayerOverlay: React.FC<Props> = React.memo(({
       };
 
       if (dir === "left" || dir === "right") {
-        // Straightforward controls like Android TV: Left/Right seek -10/+10 immediately unless browsing secondary buttons
+        // Hold-to-accelerate seeking (10s -> 30s -> 60s -> 120s) committing cleanly on keyup
         if (!hudVisible || isDirectPlaybackFocus()) {
           wakeHud();
-          onSeek(dir === "left" ? Math.max(0, timePos - 10) : Math.min(duration || timePos + 10, timePos + 10));
+          const prev = seekHoldRef.current;
+          const count = prev && prev.dir === dir ? prev.count + 1 : 1;
+          const step = count <= 2 ? 10 : count <= 5 ? 30 : count <= 9 ? 60 : 120;
+          const baseSec = prev && prev.dir === dir ? prev.targetSec : timePos;
+          const rawTarget = dir === "left" ? baseSec - step : baseSec + step;
+          const clampedTarget = Math.max(0, Math.min(duration || rawTarget, rawTarget));
+          if (e.repeat) {
+            seekHoldRef.current = { dir, count, targetSec: clampedTarget };
+            setSeekPreviewSec(clampedTarget);
+          } else {
+            seekHoldRef.current = { dir, count: 1, targetSec: clampedTarget };
+            onSeek(clampedTarget);
+          }
           e.preventDefault();
           return;
         }
@@ -415,9 +450,24 @@ export const PlayerOverlay: React.FC<Props> = React.memo(({
         wakeHud();
       }
     };
+    const onKeyUp = (e: KeyboardEvent) => {
+      const dir = getDirectionFromEvent(e);
+      if ((dir === "left" || dir === "right") && seekHoldRef.current) {
+        const held = seekHoldRef.current;
+        seekHoldRef.current = null;
+        setSeekPreviewSec(null);
+        if (held.count > 1) {
+          onSeek(held.targetSec);
+        }
+      }
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [drawer, hudVisible, paused, volume, muted, timePos, duration, notifySkipText, showNextEpCard, onBack, onTogglePause, onSeek, onSkipActiveMarker, onDismissSkipPrompt, onPlayNextEpisode, onVolumeChange, onToggleMute]);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [drawer, hudVisible, paused, volume, muted, timePos, duration, notifySkipText, showNextEpCard, onBack, onTogglePause, onSeek, onSkipActiveMarker, onDismissSkipPrompt, onPlayNextEpisode, onVolumeChange, onToggleMute, onCycleSameLangSub]);
 
   useEffect(() => {
     if (onHudVisibleChange) onHudVisibleChange(hudVisible || drawer !== "none");
@@ -500,17 +550,39 @@ export const PlayerOverlay: React.FC<Props> = React.memo(({
         src={streamUrl}
         crossOrigin={crossOrigin}
         className="player-video"
+        style={{ objectFit: aspectMode }}
         autoPlay
         playsInline
         preload="auto"
       />
 
-      {/* Custom HTML Subtitle Overlay */}
+      {seekPreviewSec !== null && (
+        <div
+          style={{
+            position: "fixed",
+            left: "50%",
+            bottom: 148,
+            transform: "translateX(-50%)",
+            background: "rgba(12,14,18,0.92)",
+            border: "1px solid rgba(255,255,255,0.22)",
+            padding: "8px 18px",
+            borderRadius: 999,
+            fontSize: 18,
+            fontWeight: 700,
+            color: "#fff",
+            zIndex: 130,
+          }}
+        >
+          {fmtTime(seekPreviewSec)} / {fmtTime(duration)}
+        </div>
+      )}
+
+      {/* Custom HTML Subtitle Overlay — dynamically lifts above bottom HUD when controls are visible */}
       {activeCueLines.length > 0 && (
         <div
           className="player-sub-overlay"
           style={{
-            top: `${Math.max(4, Math.min(96, subPos))}%`,
+            top: `${Math.max(4, Math.min(hudVisible && subPos > 74 ? 74 : 96, subPos))}%`,
             transform: "translate(-50%, -100%)",
           }}
         >

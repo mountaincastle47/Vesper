@@ -126,6 +126,11 @@ export const mpvApi = {
     return invoke<boolean>("toggle_pip");
   },
 
+  async exitPip(): Promise<void> {
+    if (!isTauri()) return;
+    await invoke("exit_pip").catch(() => {});
+  },
+
   onProperty(cb: (name: string, value: any) => void): Promise<UnlistenFn> {
     if (!isTauri()) return Promise.resolve(() => {});
     return listen<{ name: string; value: any }>("mpv:property", (e) =>
@@ -213,6 +218,20 @@ export const desktopApi = {
       infoHash,
       fileIdx: typeof fileIdx === "number" ? fileIdx : null,
       trackers: trackers && trackers.length > 0 ? trackers : null,
+      disableP2p: disableP2P,
+    });
+  },
+  async startTorrentFile(
+    filePath: string,
+    fileIdx?: number,
+    disableP2P = false
+  ): Promise<StartedTorrentStream> {
+    if (!isTauri()) {
+      throw new Error("Embedded P2P engine is only available in the Windows desktop app");
+    }
+    return invoke<StartedTorrentStream>("start_torrent_file", {
+      filePath,
+      fileIdx: typeof fileIdx === "number" ? fileIdx : null,
       disableP2p: disableP2P,
     });
   },
@@ -307,6 +326,14 @@ export const desktopApi = {
   async setCursorVisible(visible: boolean): Promise<void> {
     if (!isTauri()) return;
     await invoke("set_cursor_visible", { visible }).catch(() => {});
+  },
+  async setWakeLock(active: boolean): Promise<void> {
+    if (!isTauri()) return;
+    await invoke("set_wake_lock", { active }).catch(() => {});
+  },
+  async updateMediaMetadata(title: string, subtitle: string | null, playing: boolean): Promise<void> {
+    if (!isTauri()) return;
+    await invoke("update_media_metadata", { title, subtitle, playing }).catch(() => {});
   },
   async getLaunchArgs(): Promise<string[]> {
     if (!isTauri()) return [];

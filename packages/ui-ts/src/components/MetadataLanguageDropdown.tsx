@@ -16,12 +16,27 @@ interface Props {
 export const MetadataLanguageDropdown: React.FC<Props> = ({ value, onChange }) => {
   const { lang: appLang, t } = useI18n();
   const [open, setOpen] = useState(false);
+  const [openUp, setOpenUp] = useState(false);
   const [query, setQuery] = useState("");
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const selected = useMemo(() => findMetadataLanguage(value), [value]);
   const selectedTag = selected?.tag || value.trim() || "en-US";
+
+  const toggleOpen = () => {
+    setOpen((prev) => {
+      if (!prev) {
+        setQuery("");
+        if (triggerRef.current && typeof window !== "undefined") {
+          const rect = triggerRef.current.getBoundingClientRect();
+          const spaceBelow = window.innerHeight - rect.bottom;
+          setOpenUp(spaceBelow < 340 && rect.top > spaceBelow);
+        }
+      }
+      return !prev;
+    });
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -72,15 +87,12 @@ export const MetadataLanguageDropdown: React.FC<Props> = ({ value, onChange }) =
   }, [query, selectedTag, appLang]);
 
   return (
-    <div ref={containerRef} style={{ position: "relative", minWidth: 340 }}>
+    <div ref={containerRef} style={{ position: "relative", minWidth: 240, maxWidth: "100%" }}>
       <button
         ref={triggerRef}
         type="button"
         className="tv-select-trigger"
-        onClick={() => {
-          setQuery("");
-          setOpen((o) => !o);
-        }}
+        onClick={toggleOpen}
       >
         <span className="tv-select-value">
           {formatMetadataLanguageLabel(value, appLang)}
@@ -94,12 +106,14 @@ export const MetadataLanguageDropdown: React.FC<Props> = ({ value, onChange }) =
           style={{
             position: "absolute",
             right: 0,
-            top: "calc(100% + 8px)",
-            width: 420,
+            top: openUp ? "auto" : "calc(100% + 8px)",
+            bottom: openUp ? "calc(100% + 8px)" : "auto",
+            width: 380,
+            maxWidth: "calc(90vw * var(--ui-inv-scale, 1))",
             background: "#12100e",
             border: "1.5px solid var(--border-strong)",
             borderRadius: 14,
-            boxShadow: "0 16px 40px rgba(0,0,0,0.85)",
+            boxShadow: "0 8px 22px rgba(0,0,0,0.75)",
             zIndex: 80,
             overflow: "hidden",
           }}
@@ -107,14 +121,19 @@ export const MetadataLanguageDropdown: React.FC<Props> = ({ value, onChange }) =
           <div style={{ padding: 10, borderBottom: "1px solid var(--border)" }}>
             <input
               className="input-field"
-              style={{ width: "100%", padding: "10px 14px", fontSize: 17, minHeight: 46 }}
+              style={{ width: "100%", padding: "8px 12px", fontSize: 15, minHeight: 40 }}
               placeholder={t("sub.lang_search")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
           </div>
-          <div style={{ maxHeight: 380, overflowY: "auto" }}>
-            {filtered.map((lang) => {
+          <div style={{ maxHeight: "min(360px, calc(52vh * var(--ui-inv-scale, 1)))", overflowY: "auto" }}>
+            {filtered.length === 0 ? (
+              <div style={{ padding: "18px 14px", textAlign: "center", color: "var(--text-muted)", fontSize: 14 }}>
+                {t("sub.lang_empty")}
+              </div>
+            ) : (
+            filtered.map((lang) => {
               const isSelected = lang.tag.toLowerCase() === selectedTag.toLowerCase();
               const label = appLang === "ko" ? lang.koName : lang.name;
               return (
@@ -165,7 +184,7 @@ export const MetadataLanguageDropdown: React.FC<Props> = ({ value, onChange }) =
                   </span>
                 </button>
               );
-            })}
+            }))}
           </div>
         </div>
       )}

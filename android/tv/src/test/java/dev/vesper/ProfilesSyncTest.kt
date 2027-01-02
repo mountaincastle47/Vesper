@@ -119,7 +119,7 @@ class ProfilesSyncTest {
             val merged = Stremio.newest("auth-1", emptyList(), listOf(remoteNewer)).associateBy { it.getString("_id") }
             val seededResult = merged.getValue("tt-seeded")
             assertTrue(Library.inList(seededResult))
-            assertFalse(seededResult.has("alderProvisional"))
+            assertFalse(seededResult.has("vesperProvisional"))
             assertEquals(45_000L, Library.resumeAt(seededResult, "tt-seeded"))
 
             assertEquals(90_000L, Library.resumeAt(merged.getValue("tt-remote"), "tt-remote"))

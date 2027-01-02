@@ -51,14 +51,16 @@ jobs:
       - run: npm ci
       - run: npm run test:windows
       - run: npm --workspace vesper-windows run build
-      - name: Fetch real runtime (libmpv-2.dll + Anime4K) on tags or manual dispatch
+      - name: Fetch real runtime (libmpv-2.dll + mpv.exe + Anime4K) on tags or manual dispatch
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: pwsh -File apps/windows/scripts/fetch-runtime.ps1
-      - name: Ensure placeholder libmpv-2.dll for non-bundle Rust check
+      - name: Ensure placeholder libmpv-2.dll & mpv.exe for non-bundle Rust check
         if: "!(startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')"
         shell: pwsh
-        run: if (-not (Test-Path apps/windows/libmpv-2.dll)) { New-Item -ItemType File -Path apps/windows/libmpv-2.dll | Out-Null }
+        run: |
+          if (-not (Test-Path apps/windows/libmpv-2.dll)) { New-Item -ItemType File -Path apps/windows/libmpv-2.dll | Out-Null }
+          if (-not (Test-Path apps/windows/mpv.exe)) { New-Item -ItemType File -Path apps/windows/mpv.exe | Out-Null }
       - run: cargo test --manifest-path apps/windows/src-tauri/Cargo.toml
       - run: cargo check --release --manifest-path apps/windows/src-tauri/Cargo.toml
       - name: Build Windows NSIS installer bundle

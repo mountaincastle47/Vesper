@@ -32,7 +32,7 @@ import dev.vesper.ui.VesperTheme
 import dev.vesper.ui.HomeScreen
 import dev.vesper.ui.LibraryScreen
 import dev.vesper.ui.SettingsScreen
-import dev.vesper.ui.initAlderNetworkAndCache
+import dev.vesper.ui.initVesperNetworkAndCache
 import dev.vesper.ui.setupEdgeToEdgeDark
 
 private enum class MainTab(val labelRes: Int, val icon: ImageVector) {
@@ -46,7 +46,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setupEdgeToEdgeDark()
-        initAlderNetworkAndCache(this)
+        initVesperNetworkAndCache(this)
 
         val profile = Profiles.active(this)
         if (profile == null) {

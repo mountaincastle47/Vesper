@@ -34,6 +34,7 @@ import {
   volumeFillPercent,
 } from "../services/volume";
 import { parseLangPrefs } from "../services/languages";
+import { useI18n } from "../services/i18n";
 import { desktopApi, mpvApi } from "../services/mpv";
 import {
   filterLanguageGroupsToPreferred,
@@ -157,10 +158,16 @@ export const PlayerOverlay: React.FC<Props> = ({
   isFullscreen,
   onToggleFullscreen,
 }) => {
+  const { t } = useI18n();
   const [hudVisible, setHudVisible] = useState(true);
   const [drawer, setDrawer] = useState<"none" | "audio" | "video" | "sources">("none");
   const [speedMenuOpen, setSpeedMenuOpen] = useState(false);
+  const [aspectMode, setAspectMode] = useState<"fit" | "fill" | "stretch">("fit");
   const [hoverTime, setHoverTime] = useState<{ x: number; sec: number; marker?: string } | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
+  const pointerOverControlsRef = useRef(false);
+  const clickTimerRef = useRef<number | undefined>(undefined);
+  const timelineRef = useRef<HTMLDivElement | null>(null);
   const [subDelay, setSubDelay] = useState(0);
   const [editingDelay, setEditingDelay] = useState(false);
   const [delayDraft, setDelayDraft] = useState("");
@@ -298,29 +305,19 @@ export const PlayerOverlay: React.FC<Props> = ({
       const failedUrls: string[] = [];
       for (const candidate of pool.slice(0, 6)) {
         try {
-          const refSub =
-            pickBestReferenceSubtitle(addonSubtitles, candidate.url, {
-              releaseText: streamReleaseText,
-              videoId,
-              videoFps: Number.isFinite(videoFps) ? videoFps : undefined,
-            }) ||
-            pickConsensusReferenceCandidates(
-              addonSubtitles,
-              candidate.url,
-              originalLang ?? undefined,
-              {
-                releaseText: streamReleaseText,
-                videoId,
-                videoFps: Number.isFinite(videoFps) ? videoFps : undefined,
-              },
-              1
-            )[0];
+          // Only pre-sync against an exact Tier 1A/1B reference (hash/Stream/exact release); never a single unverified addon file!
+          const refSub = pickBestReferenceSubtitle(addonSubtitles, candidate.url, {
+            releaseText: streamReleaseText,
+            videoId,
+            videoFps: Number.isFinite(videoFps) ? videoFps : undefined,
+          });
+          const isHashMatched = candidate.matchType?.toLowerCase() === "h";
           const verified = await desktopApi.fetchAndVerifySubtitle(
             candidate.url,
             duration > 0 ? duration : undefined,
             Number.isFinite(videoFps) ? videoFps : undefined,
             candidate.fpsMilli,
-            candidate.matchType?.toLowerCase() === "h" ? undefined : refSub?.url,
+            isHashMatched ? undefined : refSub?.url,
             group.code
           );
           // Remove previously added external tracks so we never stack duplicates (--sid=9, --sid=10...)
@@ -338,6 +335,9 @@ export const PlayerOverlay: React.FC<Props> = ({
             `${group.name} (${candidate.addonName})`,
             group.code,
           ]);
+          if (isHashMatched || Boolean(verified.resync_note)) {
+            await mpvApi.command(["script-message-to", "sub_autosync", "mark-presynced"]).catch(() => {});
+          }
           setActiveAddonSubUrl(candidate.url);
           if (persistRemember) onRememberSubLang?.(group.code);
           const nextTried = [...skipUrls, ...failedUrls, candidate.url];
@@ -465,8 +465,12 @@ export const PlayerOverlay: React.FC<Props> = ({
   const bumpHud = () => {
     setHudVisible(true);
     if (hideTimer.current) window.clearTimeout(hideTimer.current);
-    if (drawer === "none" && !speedMenuOpen) {
-      hideTimer.current = window.setTimeout(() => setHudVisible(false), 3200);
+    if (drawer === "none" && !speedMenuOpen && !pointerOverControlsRef.current && !scrubbing) {
+      hideTimer.current = window.setTimeout(() => {
+        if (!pointerOverControlsRef.current && !scrubbing) {
+          setHudVisible(false);
+        }
+      }, 3200);
     }
   };
 
@@ -474,11 +478,36 @@ export const PlayerOverlay: React.FC<Props> = ({
     bumpHud();
     return () => {
       if (hideTimer.current) window.clearTimeout(hideTimer.current);
+      if (clickTimerRef.current) window.clearTimeout(clickTimerRef.current);
     };
-  }, [drawer, speedMenuOpen]);
+  }, [drawer, speedMenuOpen, scrubbing]);
+
+  // Dynamically lift subtitles above the bottom HUD when controls are visible
+  useEffect(() => {
+    const targetPos = hudVisible && subPos > 78 ? 78 : subPos;
+    mpvApi.setProperty("sub-pos", String(targetPos)).catch(() => {});
+  }, [hudVisible, subPos]);
+
+  const cycleAspectMode = () => {
+    const next = aspectMode === "fit" ? "fill" : aspectMode === "fill" ? "stretch" : "fit";
+    setAspectMode(next);
+    if (next === "fit") {
+      mpvApi.setProperty("panscan", "0");
+      mpvApi.setProperty("keepaspect", "yes");
+      onShowToast?.(t("player.aspect_fit"));
+    } else if (next === "fill") {
+      mpvApi.setProperty("keepaspect", "yes");
+      mpvApi.setProperty("panscan", "1");
+      onShowToast?.(t("player.aspect_fill"));
+    } else {
+      mpvApi.setProperty("panscan", "0");
+      mpvApi.setProperty("keepaspect", "no");
+      onShowToast?.(t("player.aspect_stretch"));
+    }
+  };
 
   // Auto-hide mouse cursor (both WebView2 and Win32 window cursor) when HUD hides during playback
-  const shouldHideCursor = !hudVisible && !paused && drawer === "none" && !speedMenuOpen;
+  const shouldHideCursor = !hudVisible && !paused && drawer === "none" && !speedMenuOpen && !scrubbing;
   useEffect(() => {
     document.documentElement.classList.toggle("cursor-hidden", shouldHideCursor);
     void desktopApi.setCursorVisible(!shouldHideCursor);
@@ -606,12 +635,18 @@ export const PlayerOverlay: React.FC<Props> = ({
       const tag = (e.target as HTMLElement | null)?.tagName;
       const key = e.key.toLowerCase();
       if (
-        (tag === "INPUT" || tag === "TEXTAREA") &&
+        (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") &&
         e.code !== "Escape" &&
         e.key !== "Escape" &&
         e.code !== "Tab" &&
         e.key !== "Tab"
       ) {
+        return;
+      }
+      if (e.ctrlKey || e.metaKey) return;
+      if (e.altKey && (e.code === "Enter" || e.key === "Enter")) {
+        e.preventDefault();
+        onToggleFullscreen();
         return;
       }
       // Volume & Mute update the centered Volume HUD without waking the full player controls
@@ -652,7 +687,8 @@ export const PlayerOverlay: React.FC<Props> = ({
       } else if (e.shiftKey && (e.code === "ArrowDown" || e.key === "ArrowDown")) {
         e.preventDefault();
         setSubtitlePos(subPos + 2);
-      } else if (e.code === "KeyF" || key === "f") {
+      } else if (e.code === "KeyF" || key === "f" || e.key === "F11") {
+        e.preventDefault();
         onToggleFullscreen();
       } else if (e.altKey && (e.code === "KeyP" || key === "p")) {
         mpvApi.togglePip();
@@ -664,6 +700,24 @@ export const PlayerOverlay: React.FC<Props> = ({
         setDrawer((d) => (d === "video" ? "none" : "video"));
       } else if ((e.code === "KeyS" || key === "s") && streams.length > 0) {
         setDrawer((d) => (d === "sources" ? "none" : "sources"));
+      } else if (e.code === "KeyC" || key === "c") {
+        cycleAspectMode();
+      } else if (e.key === "[") {
+        onSpeedChange?.(Math.max(0.25, Math.round((speed - 0.1) * 100) / 100));
+      } else if (e.key === "]") {
+        onSpeedChange?.(Math.min(2.0, Math.round((speed + 0.1) * 100) / 100));
+      } else if (e.code === "Backspace") {
+        onSpeedChange?.(1.0);
+      } else if (e.key === "," || e.key === ".") {
+        mpvApi.command([e.key === "." ? "frame-step" : "frame-back-step"]);
+      } else if (e.code === "KeyG" || key === "g") {
+        applyManualDelay(subDelay - 0.1);
+      } else if (e.code === "KeyH" || key === "h") {
+        applyManualDelay(subDelay + 0.1);
+      } else if ((e.code === "KeyN" || key === "n") && onNextEpisode) {
+        onNextEpisode();
+      } else if (/^[0-9]$/.test(e.key) && duration > 0) {
+        mpvApi.command(["seek", String((Number(e.key) / 10) * duration), "absolute"]);
       } else if (e.code === "Tab" || e.key === "Tab") {
         e.preventDefault();
         if (activeSkip?.endMs) {
@@ -680,6 +734,7 @@ export const PlayerOverlay: React.FC<Props> = ({
         else if (showActiveSkipPill || Boolean(!activeSkip && notifySkipText) || showNextEpPill) {
           handleDismissSkipPrompt();
         } else if (isFullscreen) onToggleFullscreen();
+        else onBack();
       } else if (e.shiftKey && (e.code === "KeyR" || key === "r")) {
         mpvApi.toggleRtxVsr();
       }
@@ -769,13 +824,25 @@ export const PlayerOverlay: React.FC<Props> = ({
         changeVolumeBy(e.deltaY < 0 ? VOLUME_STEP : -VOLUME_STEP);
       }}
       onDoubleClick={(e) => {
-        if (e.target === e.currentTarget) onToggleFullscreen();
+        if (e.target === e.currentTarget) {
+          if (clickTimerRef.current) {
+            window.clearTimeout(clickTimerRef.current);
+            clickTimerRef.current = undefined;
+          }
+          onToggleFullscreen();
+        }
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget) {
           if (speedMenuOpen) setSpeedMenuOpen(false);
           else if (drawer !== "none") setDrawer("none");
-          else mpvApi.command(["cycle", "pause"]);
+          else {
+            if (clickTimerRef.current) window.clearTimeout(clickTimerRef.current);
+            clickTimerRef.current = window.setTimeout(() => {
+              clickTimerRef.current = undefined;
+              mpvApi.command(["cycle", "pause"]);
+            }, 220);
+          }
         }
       }}
     >
@@ -986,12 +1053,22 @@ export const PlayerOverlay: React.FC<Props> = ({
       )}
 
       {/* Bottom Controls */}
-      <div className="player-bottom">
+      <div
+        className="player-bottom"
+        onMouseEnter={() => {
+          pointerOverControlsRef.current = true;
+          if (hideTimer.current) window.clearTimeout(hideTimer.current);
+        }}
+        onMouseLeave={() => {
+          pointerOverControlsRef.current = false;
+          bumpHud();
+        }}
+      >
         {hoverTime && (
           <div
             style={{
               position: "fixed",
-              left: hoverTime.x,
+              left: Math.max(56, Math.min(window.innerWidth - 56, hoverTime.x)),
               bottom: 92,
               transform: "translateX(-50%)",
               background: "rgba(12,14,18,0.95)",
@@ -1000,6 +1077,7 @@ export const PlayerOverlay: React.FC<Props> = ({
               borderRadius: 6,
               fontSize: 12,
               pointerEvents: "none",
+              whiteSpace: "nowrap",
             }}
           >
             {hoverTime.marker ? `${fmtTime(hoverTime.sec)} · ${hoverTime.marker}` : fmtTime(hoverTime.sec)}
@@ -1007,8 +1085,17 @@ export const PlayerOverlay: React.FC<Props> = ({
         )}
 
         <div
+          ref={timelineRef}
           className="timeline-track"
-          onMouseMove={(e) => {
+          onPointerDown={(e) => {
+            if (!duration) return;
+            e.currentTarget.setPointerCapture(e.pointerId);
+            setScrubbing(true);
+            const rect = e.currentTarget.getBoundingClientRect();
+            const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+            mpvApi.command(["seek", String(ratio * duration), "absolute"]);
+          }}
+          onPointerMove={(e) => {
             if (!duration) return;
             const rect = e.currentTarget.getBoundingClientRect();
             const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
@@ -1016,6 +1103,9 @@ export const PlayerOverlay: React.FC<Props> = ({
             const ms = sec * 1000;
             const currentMarker = markers.filter((m) => ms >= m.timeMs).pop();
             setHoverTime({ x: e.clientX, sec, marker: currentMarker?.title });
+            if (scrubbing) {
+              mpvApi.command(["seek", String(sec), "absolute"]);
+            }
 
             const nowMs = Date.now();
             if (nowMs - lastThumbRef.current >= 120) {
@@ -1033,17 +1123,28 @@ export const PlayerOverlay: React.FC<Props> = ({
               ]);
             }
           }}
+          onPointerUp={(e) => {
+            if (scrubbing) {
+              setScrubbing(false);
+              try {
+                e.currentTarget.releasePointerCapture(e.pointerId);
+              } catch {
+                // ignore
+              }
+            }
+          }}
+          onPointerCancel={() => setScrubbing(false)}
           onMouseLeave={() => {
             setHoverTime(null);
             mpvApi.command(["script-message-to", "thumbfast", "clear"]);
           }}
-          onClick={(e) => {
-            if (!duration) return;
-            const rect = e.currentTarget.getBoundingClientRect();
-            const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-            mpvApi.command(["seek", String(ratio * duration), "absolute"]);
-          }}
         >
+          {duration > 0 && cacheDuration > 0 && (
+            <div
+              className="timeline-buffered"
+              style={{ width: `${Math.min(100, ((timePos + cacheDuration) / duration) * 100)}%` }}
+            />
+          )}
           <div className="timeline-fill" style={{ width: `${pct}%` }} />
           {duration > 0 &&
             markers.map((m, i) => {
@@ -1054,13 +1155,24 @@ export const PlayerOverlay: React.FC<Props> = ({
                   : m.type === "credits"
                   ? "#6b8aff"
                   : "rgba(255,255,255,0.6)";
+              const spanWidth =
+                m.endMs && m.endMs > m.timeMs
+                  ? Math.min(100 - left, ((m.endMs - m.timeMs) / 1000 / duration) * 100)
+                  : 0;
               return (
-                <div
-                  key={i}
-                  className="timeline-marker-tick"
-                  style={{ left: `${left}%`, background: color }}
-                  title={m.title}
-                />
+                <React.Fragment key={i}>
+                  {spanWidth > 0 && (
+                    <div
+                      className="timeline-span"
+                      style={{ left: `${left}%`, width: `${spanWidth}%`, background: color }}
+                    />
+                  )}
+                  <div
+                    className="timeline-marker-tick"
+                    style={{ left: `${left}%`, background: color }}
+                    title={m.title}
+                  />
+                </React.Fragment>
               );
             })}
         </div>
@@ -1078,6 +1190,7 @@ export const PlayerOverlay: React.FC<Props> = ({
             </button>
             <span style={{ fontSize: 13.5, fontVariantNumeric: "tabular-nums", marginLeft: 4 }}>
               {fmtTime(timePos)} / {fmtTime(duration)}
+              {duration > timePos ? `  (-${fmtTime(duration - timePos)})` : ""}
             </span>
           </div>
 
